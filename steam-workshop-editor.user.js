@@ -1,18 +1,14 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.5.2
+// @version      1.6.1
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @description  BBCode tools and preview for Workshop descriptions, comments, discussions, and profile comments.
-// @match        https://steamcommunity.com/sharedfiles/itemedittext*
-// @match        https://steamcommunity.com/workshop/itemedittext*
-// @match        https://steamcommunity.com/sharedfiles/filedetails*
-// @match        https://steamcommunity.com/workshop/filedetails*
-// @match        https://steamcommunity.com/groups/*/announcements/*
-// @match        https://steamcommunity.com/id/*
-// @match        https://steamcommunity.com/profiles/*
+// @match        https://steamcommunity.com/*
+// @exclude      https://steamcommunity.com/sharedfiles/editguide*
+// @exclude      https://steamcommunity.com/groups/*/announcements/create*
 // @run-at       document-idle
 // @grant        none
 // @noframes
@@ -24,10 +20,13 @@
     const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'details', url: 'a' };
     const blocks = { h1: 'h1', h2: 'h2', h3: 'h3', list: 'ul', olist: 'ol', quote: 'blockquote',
         table: 'table', tr: 'tr', th: 'th', td: 'td' };
-    const commentFields = ['PublishedFile', 'Profile', 'ForumTopic'].flatMap(type => [
-        `textarea[id^="commentthread_${type}_"][id$="_textarea"]`,
-        `[id^="commentthread_${type}_"][id$="_area"] textarea[id^="comment_edit_text_"]`,
-    ]).join(', ');
+    const newTopicField = '.forum_newtopic_area form textarea.forumtopic_reply_textarea[name="text"]';
+    const discussionThread = '[id^="commentthread_ForumTopic_"]';
+    const commentFields = [
+        'textarea[id^="commentthread_"][id$="_textarea"]',
+        '[id^="commentthread_"][id$="_area"] textarea[id^="comment_edit_text_"]',
+        newTopicField,
+    ].join(', ');
     const attached = new WeakSet();
     let previewCount = 0;
     let linkDialog;
@@ -181,9 +180,10 @@
         return { start, end, direction, text: value.slice(start, end) };
     }
 
-    function attach(field, kind, nativeToolbar) {
+    function attach(field, kind) {
         if (attached.has(field)) return;
         attached.add(field);
+        if (!style.isConnected) document.head.append(style);
 
         const isComment = kind === 'comment';
         const isDescription = kind === 'description';
@@ -211,7 +211,7 @@
             }
             field.setSelectionRange(range.start + selectFrom, range.start + selectTo, range.direction);
             field.scrollTop = scroll;
-            if (!isDescription && !nativeToolbar) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+            if (!isDescription) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
             return true;
         }
 
@@ -317,18 +317,16 @@
             return control;
         }
 
-        const tools = [
-            ['b', 'B', 'Bold', 'BoldSelection'], ['u', 'U', 'Underline', 'UnderlineSelection'],
-            ['i', 'i', 'Italic', 'ItalicizeSelection'], ['strike', 'ab', 'Strikethrough', 'StrikethroughSelection'],
-            ['spoiler', '◩', 'Spoiler'], ['url', '↗', 'Insert link', 'ShowURLDialog'],
-            ['list', 'List', 'Bulleted list', 'MakeListFromSelection'], ['h1', 'H1', 'Heading 1', 'H1Selection'],
+        const commonTools = [
+            ['b', 'B', 'Bold'], ['u', 'U', 'Underline'],
+            ['i', 'i', 'Italic'], ['strike', 'ab', 'Strikethrough'],
+            ['spoiler', '◩', 'Spoiler'], ['url', '↗', 'Insert link'],
         ];
         const lists = [['list', '☷', 'Bulleted list'], ['olist', '≡', 'Numbered list']];
         const headings = [['h1', 'H1', 'Heading 1'], ['h2', 'H2', 'Heading 2'], ['h3', 'H3', 'Heading 3']];
         const moreTools = [['hr', '―', 'Horizontal rule'], ['noparse', '[]', 'Literal text']];
         if (isDescription) moreTools.unshift(['table', '▦', 'Table'], ['img', '▧', 'Image']);
         if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block']);
-        const commonTools = tools.slice(0, 6);
         const actions = {
             url: () => insertLink(), img: () => insertLink(true),
             hr: () => {
@@ -491,33 +489,6 @@
             if (!event.repeat) run(tag);
         });
 
-        if (nativeToolbar) {
-            for (const [tag, , title, nativeAction] of tools) {
-                if (!nativeAction) continue;
-                const href = nativeAction === 'ShowURLDialog' ? nativeAction : `BBCode_${nativeAction}`;
-                const control = nativeToolbar.querySelector(`[href^="javascript:${href}("]`);
-                if (!control) continue;
-                control.href = '#';
-                control.title = title;
-                control.setAttribute('aria-label', title);
-                control.setAttribute('role', 'button');
-                keepSelection(control);
-                control.onclick = event => {
-                    event.preventDefault();
-                    run(tag);
-                };
-                control.addEventListener('keydown', event => {
-                    if (event.key === ' ') {
-                        event.preventDefault();
-                        if (!event.repeat) run(tag);
-                    }
-                });
-            }
-            field.after(status);
-            addSelectionToolbar();
-            return;
-        }
-
         const toolbar = document.createElement('div');
         toolbar.className = 'swe-toolbar';
         toolbar.setAttribute('role', 'group');
@@ -649,26 +620,21 @@
             padding: 6px; border: 1px solid #536a7d; background: #101923; color: #e4eef6; }
         .swe-dialog form > div { display: flex; justify-content: flex-end; gap: 6px; }
     `;
-    document.head.append(style);
-
     const description = document.querySelector('#ItemEditText textarea[name="description"]');
     if (description) attach(description, 'description');
-    const announcement = document.querySelector('textarea#body[name="body"]');
-    const nativeToolbar = announcement?.closest('.formRowFields')?.querySelector('.editGuideSubSectionControls');
-    if (nativeToolbar) attach(announcement, 'announcement', nativeToolbar);
 
-    const isDiscussion = /^\/(?:sharedfiles|workshop)\/filedetails\/discussion\//.test(location.pathname);
-    const attachComment = field => attach(field, isDiscussion ? 'discussion' : 'comment');
+    const attachComment = field => {
+        const isDiscussion = field.matches(newTopicField) || field.closest(discussionThread);
+        attach(field, isDiscussion ? 'discussion' : 'comment');
+    };
     document.querySelectorAll(commentFields).forEach(attachComment);
-    if (isDiscussion || /^\/(?:(?:sharedfiles|workshop)\/filedetails\/?$|(?:id|profiles)\/)/.test(location.pathname)) {
-        new MutationObserver(records => {
-            for (const record of records) {
-                for (const node of record.addedNodes) {
-                    if (!(node instanceof Element)) continue;
-                    if (node.matches(commentFields)) attachComment(node);
-                    node.querySelectorAll(commentFields).forEach(attachComment);
-                }
+    new MutationObserver(records => {
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (!(node instanceof Element)) continue;
+                if (node.matches(commentFields)) attachComment(node);
+                node.querySelectorAll(commentFields).forEach(attachComment);
             }
-        }).observe(document.body, { childList: true, subtree: true });
-    }
+        }
+    }).observe(document.body, { childList: true, subtree: true });
 })();
