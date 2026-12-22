@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.5.0
+// @version      1.5.1
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -362,9 +362,13 @@
                 show(event.pointerType === 'mouse' || options.hidden);
             });
             function show(open) {
-                if (open) options.style.top = `${group.offsetTop + group.offsetHeight}px`;
                 options.hidden = !open;
                 trigger.setAttribute('aria-expanded', String(open));
+                if (open) {
+                    const left = group.getBoundingClientRect().left;
+                    const right = document.documentElement.clientWidth - options.offsetWidth - 4;
+                    options.style.left = `${Math.max(4, Math.min(left, right)) - left}px`;
+                }
             }
             show(false);
             group.addEventListener('swe-close', () => show(false));
@@ -581,7 +585,7 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
+        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
             background: #101923; color: #c6d4df; border: 0; border-radius: 2px;
@@ -589,7 +593,9 @@
             line-height: 1; cursor: pointer; text-decoration: none;
         }
         .swe-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: 2px; }
-        .swe-options { position: absolute; z-index: 20; inset-inline: 0; padding: 3px;
+        .swe-dropdown { position: relative; }
+        .swe-options { position: absolute; z-index: 20; top: 100%; left: 0; padding: 3px;
+            box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px);
             border: 1px solid #536a7d; border-radius: 3px; background: #182331; }
         /* Keep the space between the trigger and the second row in the menu's hover area. */
         .swe-options::before { content: ''; position: absolute; inset-inline: -1px; bottom: 100%; height: 6px; }
