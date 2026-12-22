@@ -1,6 +1,6 @@
 # Steam Workshop Editor Tools
 
-A userscript that adds BBCode formatting and a live preview to Steam Workshop descriptions, Workshop comments, and Steam profile comments. It also improves selection handling, list creation, and link insertion in the existing Steam group announcement toolbar.
+A userscript that adds BBCode formatting and a live preview to Steam Workshop descriptions, Workshop comments, Workshop discussion replies, and Steam profile comments. It also improves selection handling, list creation, and link insertion in the existing Steam group announcement toolbar.
 
 ## Install
 
@@ -10,12 +10,13 @@ A userscript that adds BBCode formatting and a live preview to Steam Workshop de
 
 Use **Ctrl/Cmd+B**, **I**, **U**, or **K** for bold, italic, underline, or links. Comment editors offer a smaller set of formatting options.
 
-Select text to open the floating formatting toolbar. In Workshop descriptions, open **List** or **Heading** to choose a list type or heading level.
+Select text to open the floating formatting toolbar. In Workshop descriptions and discussion replies, open **List** or **Heading** to choose a list type or heading level.
 
 ## Versions
 
 The userscript manager checks GitHub for updates using the script's `@version` field. [Git tags](https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/tags) mark published versions.
 
+- **1.3.0** — Added formatting and local preview for Workshop discussion replies.
 - **1.2.0** — Added a floating selection toolbar and grouped formatting menus. Moved the description preview below the editor.
 - **1.1.0** — Added profile comment tools and a compact, Steam-style toolbar.
 - **1.0.1** — Added GitHub update metadata and installation instructions.

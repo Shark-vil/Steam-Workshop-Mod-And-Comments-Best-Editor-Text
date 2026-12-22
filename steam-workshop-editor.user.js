@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.2.0
+// @version      1.3.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
-// @description  BBCode tools and preview for Workshop editors and profile comments, with improved group announcement controls.
+// @description  BBCode tools and preview for Workshop descriptions, comments, discussions, and profile comments.
 // @match        https://steamcommunity.com/sharedfiles/itemedittext*
 // @match        https://steamcommunity.com/workshop/itemedittext*
 // @match        https://steamcommunity.com/sharedfiles/filedetails*
@@ -24,8 +24,8 @@
     const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'details', url: 'a' };
     const blocks = { h1: 'h1', h2: 'h2', h3: 'h3', list: 'ul', olist: 'ol', quote: 'blockquote',
         table: 'table', tr: 'tr', th: 'th', td: 'td' };
-    const commentFields = ['PublishedFile', 'Profile'].flatMap(type => [
-        `textarea.commentthread_textarea[id^="commentthread_${type}_"]`,
+    const commentFields = ['PublishedFile', 'Profile', 'ForumTopic'].flatMap(type => [
+        `textarea[id^="commentthread_${type}_"][id$="_textarea"]`,
         `[id^="commentthread_${type}_"][id$="_area"] textarea[id^="comment_edit_text_"]`,
     ]).join(', ');
     const attached = new WeakSet();
@@ -68,9 +68,10 @@
         if (text) node.append(text);
     }
 
-    function renderPreview(value, isComment) {
+    function renderPreview(value, kind) {
         const output = document.createDocumentFragment();
         const stack = [{ tag: '', node: output }];
+        const isComment = kind === 'comment';
         const tags = isComment ? inline : { ...inline, ...blocks };
         // shortcut: Steam widgets are shown as links, add a renderer if a public preview API becomes available.
         const tokens = /\[(noparse|code|img|url)\]([\s\S]*?)\[\/\1\]|\[(\/?)(\*|[a-z][a-z0-9]*)(?:[= ]([^\]\n]*))?\]/gi;
@@ -100,7 +101,7 @@
                     pre.textContent = rawText;
                     node.append(pre);
                     afterBlock = true;
-                } else if (tag === 'img' && !isComment && url) {
+                } else if (tag === 'img' && kind === 'description' && url) {
                     const img = document.createElement('img');
                     img.alt = 'Workshop image';
                     img.referrerPolicy = 'no-referrer';
@@ -146,6 +147,7 @@
 
             const url = tag === 'url' && argument && !inLink ? webURL(argument) : null;
             if (!Object.hasOwn(tags, tag) || (tag === 'url' && !url)
+                || (kind === 'discussion' && ['table', 'tr', 'th', 'td'].includes(tag))
                 || (tag === 'tr' && parent !== 'table') || (['th', 'td'].includes(tag) && parent !== 'tr')) {
                 node.append(token);
                 continue;
@@ -184,6 +186,7 @@
         attached.add(field);
 
         const isComment = kind === 'comment';
+        const isDescription = kind === 'description';
         const status = document.createElement('div');
         status.className = 'swe-status';
         status.setAttribute('role', 'status');
@@ -208,7 +211,7 @@
             }
             field.setSelectionRange(range.start + selectFrom, range.start + selectTo, range.direction);
             field.scrollTop = scroll;
-            if (isComment) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+            if (!isDescription && !nativeToolbar) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
             return true;
         }
 
@@ -323,8 +326,8 @@
         const lists = [['list', '☷', 'Bulleted list'], ['olist', '≡', 'Numbered list']];
         const headings = [['h1', 'H1', 'Heading 1'], ['h2', 'H2', 'Heading 2'], ['h3', 'H3', 'Heading 3']];
         const moreTools = [['hr', '―', 'Horizontal rule'], ['noparse', '[]', 'Literal text']];
-        if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block'],
-            ['table', '▦', 'Table'], ['img', '▧', 'Image']);
+        if (isDescription) moreTools.unshift(['table', '▦', 'Table'], ['img', '▧', 'Image']);
+        if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block']);
         const actions = {
             url: () => insertLink(), img: () => insertLink(true),
             hr: () => {
@@ -509,7 +512,7 @@
         function updatePreview() {
             if (preview.hidden || rendered === field.value) return;
             rendered = field.value;
-            preview.replaceChildren(rendered.trim() ? renderPreview(rendered, isComment) : 'Nothing to preview yet.');
+            preview.replaceChildren(rendered.trim() ? renderPreview(rendered, kind) : 'Nothing to preview yet.');
         }
 
         function togglePreview(show) {
@@ -523,7 +526,7 @@
         previewButton.setAttribute('aria-expanded', 'false');
         toolbar.append(previewButton);
 
-        if (!isComment) {
+        if (isDescription) {
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
             help.textContent = 'Help';
             help.title = 'Formatting help';
@@ -547,7 +550,7 @@
         field.addEventListener('focus', updatePreview);
         field.form?.addEventListener('submit', () => togglePreview(false), true);
         field.form?.addEventListener('reset', () => togglePreview(false), true);
-        if (isComment) {
+        if (!isDescription) {
             const submit = document.getElementById(field.id.replace(/_textarea$/, '_submit'));
             if (submit && submit !== field) submit.addEventListener('click', () => togglePreview(false));
         }
@@ -627,14 +630,16 @@
     const nativeToolbar = announcement?.closest('.formRowFields')?.querySelector('.editGuideSubSectionControls');
     if (nativeToolbar) attach(announcement, 'announcement', nativeToolbar);
 
-    document.querySelectorAll(commentFields).forEach(field => attach(field, 'comment'));
-    if (/^\/(?:(?:sharedfiles|workshop)\/filedetails\/?$|(?:id|profiles)\/)/.test(location.pathname)) {
+    const isDiscussion = /^\/(?:sharedfiles|workshop)\/filedetails\/discussion\//.test(location.pathname);
+    const attachComment = field => attach(field, isDiscussion ? 'discussion' : 'comment');
+    document.querySelectorAll(commentFields).forEach(attachComment);
+    if (isDiscussion || /^\/(?:(?:sharedfiles|workshop)\/filedetails\/?$|(?:id|profiles)\/)/.test(location.pathname)) {
         new MutationObserver(records => {
             for (const record of records) {
                 for (const node of record.addedNodes) {
                     if (!(node instanceof Element)) continue;
-                    if (node.matches(commentFields)) attach(node, 'comment');
-                    node.querySelectorAll(commentFields).forEach(field => attach(field, 'comment'));
+                    if (node.matches(commentFields)) attachComment(node);
+                    node.querySelectorAll(commentFields).forEach(attachComment);
                 }
             }
         }).observe(document.body, { childList: true, subtree: true });
