@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.4.1
+// @version      1.5.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -329,7 +329,6 @@
         if (isDescription) moreTools.unshift(['table', '▦', 'Table'], ['img', '▧', 'Image']);
         if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block']);
         const commonTools = tools.slice(0, 6);
-        const secondaryTools = isComment ? moreTools : [...lists, ...headings, ...moreTools];
         const actions = {
             url: () => insertLink(), img: () => insertLink(true),
             hr: () => {
@@ -353,20 +352,22 @@
             return control;
         }
 
-        function overflowMenu(entries, onAction) {
+        function dropdown(label, title, entries, onAction) {
             const group = document.createElement('div');
             group.className = 'swe-dropdown';
             const options = document.createElement('div');
             options.className = 'swe-options';
             options.hidden = true;
-            const trigger = button('⋯', 'More formatting options', event => {
+            const trigger = button(label, title, event => {
                 show(event.pointerType === 'mouse' || options.hidden);
             });
             function show(open) {
+                if (open) options.style.top = `${group.offsetTop + group.offsetHeight}px`;
                 options.hidden = !open;
                 trigger.setAttribute('aria-expanded', String(open));
             }
             show(false);
+            group.addEventListener('swe-close', () => show(false));
             for (const entry of entries) {
                 options.append(formatButton(entry, entry[1], () => {
                     show(false);
@@ -396,6 +397,16 @@
             return group;
         }
 
+        function addFormattingButtons(toolbar, apply) {
+            for (const entry of commonTools) {
+                toolbar.append(formatButton(entry, entry[1], () => apply(entry[0])));
+            }
+            if (!isComment) {
+                toolbar.append(dropdown('☷', 'Lists', lists, apply), dropdown('H', 'Headings', headings, apply));
+            }
+            toolbar.append(dropdown('⋯', 'More formatting options', moreTools, apply));
+        }
+
         function addSelectionToolbar() {
             if (!HTMLElement.prototype.showPopover) return;
             const popup = document.createElement('div');
@@ -407,13 +418,12 @@
                 popup.hidePopover();
                 run(tag);
             }
-            for (const entry of commonTools) popup.append(formatButton(entry, entry[1], () => apply(entry[0])));
-            const overflow = overflowMenu(secondaryTools, apply);
-            popup.append(overflow);
+            addFormattingButtons(popup, apply);
             popup.addEventListener('beforetoggle', event => {
                 if (event.newState === 'closed') {
-                    overflow.querySelector('.swe-options').hidden = true;
-                    overflow.querySelector('button').setAttribute('aria-expanded', 'false');
+                    for (const group of popup.querySelectorAll('.swe-dropdown')) {
+                        group.dispatchEvent(new Event('swe-close'));
+                    }
                 }
             });
             field.after(popup);
@@ -508,7 +518,7 @@
         toolbar.className = 'swe-toolbar';
         toolbar.setAttribute('role', 'group');
         toolbar.setAttribute('aria-label', 'Text formatting');
-        toolbar.append(...[...commonTools, ...secondaryTools].map(entry => formatButton(entry)));
+        addFormattingButtons(toolbar, run);
 
         const preview = document.createElement('div');
         preview.id = `swe-preview-${++previewCount}`;
@@ -571,7 +581,7 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
+        .swe-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
             background: #101923; color: #c6d4df; border: 0; border-radius: 2px;
@@ -579,7 +589,7 @@
             line-height: 1; cursor: pointer; text-decoration: none;
         }
         .swe-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: 2px; }
-        .swe-options { position: absolute; z-index: 20; inset-inline: 0; top: 100%; padding: 3px;
+        .swe-options { position: absolute; z-index: 20; inset-inline: 0; padding: 3px;
             border: 1px solid #536a7d; border-radius: 3px; background: #182331; }
         /* Keep the space between the trigger and the second row in the menu's hover area. */
         .swe-options::before { content: ''; position: absolute; inset-inline: -1px; bottom: 100%; height: 6px; }

@@ -10,12 +10,13 @@ A userscript that adds BBCode formatting and a live preview to Steam Workshop de
 
 Use **Ctrl/Cmd+B**, **I**, **U**, or **K** for bold, italic, underline, or links. Comment editors offer a smaller set of formatting options.
 
-Select text to open the floating formatting toolbar. Its **⋯** button shows additional actions. Hover over any icon to see its name.
+Hover over **☷**, **H**, or **⋯** to open lists, headings, or additional actions on the formatting toolbar. You can also tap the buttons or activate them with the keyboard. Select text to open the floating toolbar with the same groups.
 
 ## Versions
 
 The userscript manager checks GitHub for updates using the script's `@version` field. [Git tags](https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/tags) mark published versions.
 
+- **1.5.0** — Grouped lists, headings, and additional actions in dropdowns on the main and floating toolbars.
 - **1.4.1** — Fixed premature closing when moving the pointer from **⋯** to the additional formatting icons.
 - **1.4.0** — Switched to icon toolbars and centered the compact floating toolbar. Additional actions are available under **⋯**.
 - **1.3.0** — Added formatting and local preview for Workshop discussion replies.
