@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.4.0
+// @version      1.4.1
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -408,7 +408,14 @@
                 run(tag);
             }
             for (const entry of commonTools) popup.append(formatButton(entry, entry[1], () => apply(entry[0])));
-            popup.append(overflowMenu(secondaryTools, apply));
+            const overflow = overflowMenu(secondaryTools, apply);
+            popup.append(overflow);
+            popup.addEventListener('beforetoggle', event => {
+                if (event.newState === 'closed') {
+                    overflow.querySelector('.swe-options').hidden = true;
+                    overflow.querySelector('button').setAttribute('aria-expanded', 'false');
+                }
+            });
             field.after(popup);
 
             function show(x, y) {
@@ -574,6 +581,8 @@
         .swe-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: 2px; }
         .swe-options { position: absolute; z-index: 20; inset-inline: 0; top: 100%; padding: 3px;
             border: 1px solid #536a7d; border-radius: 3px; background: #182331; }
+        /* Keep the space between the trigger and the second row in the menu's hover area. */
+        .swe-options::before { content: ''; position: absolute; inset-inline: -1px; bottom: 100%; height: 6px; }
         .swe-selection:not(:popover-open) { display: none; }
         .swe-selection:popover-open { position: fixed; inset: auto; margin: 0; padding: 4px;
             max-width: calc(100vw - 8px); box-sizing: border-box; border: 1px solid #536a7d;

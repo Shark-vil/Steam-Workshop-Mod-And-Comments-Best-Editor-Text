@@ -16,6 +16,7 @@ Select text to open the floating formatting toolbar. Its **⋯** button shows ad
 
 The userscript manager checks GitHub for updates using the script's `@version` field. [Git tags](https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/tags) mark published versions.
 
+- **1.4.1** — Fixed premature closing when moving the pointer from **⋯** to the additional formatting icons.
 - **1.4.0** — Switched to icon toolbars and centered the compact floating toolbar. Additional actions are available under **⋯**.
 - **1.3.0** — Added formatting and local preview for Workshop discussion replies.
 - **1.2.0** — Added a floating selection toolbar and grouped formatting menus. Moved the description preview below the editor.
