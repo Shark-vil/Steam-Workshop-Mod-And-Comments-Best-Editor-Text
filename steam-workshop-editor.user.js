@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.6.1
+// @version      1.7.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -503,11 +503,26 @@
         preview.tabIndex = 0;
         preview.hidden = true;
         let rendered;
+        let syncCheckbox;
+        const synchronizedScroll = new WeakMap();
+
+        function syncScroll(source, target) {
+            if (preview.hidden || !syncCheckbox?.checked) return;
+            const range = source.scrollHeight - source.clientHeight;
+            const progress = range > 0 ? Math.max(0, Math.min(1, source.scrollTop / range)) : 0;
+            target.scrollTo({ top: progress * (target.scrollHeight - target.clientHeight), behavior: 'instant' });
+            // Scroll events arrive later, after the browser has rounded the assigned position.
+            synchronizedScroll.set(source, source.scrollTop);
+            synchronizedScroll.set(target, target.scrollTop);
+        }
 
         function updatePreview() {
-            if (preview.hidden || rendered === field.value) return;
-            rendered = field.value;
-            preview.replaceChildren(rendered.trim() ? renderPreview(rendered, kind) : 'Nothing to preview yet.');
+            if (preview.hidden) return;
+            if (rendered !== field.value) {
+                rendered = field.value;
+                preview.replaceChildren(rendered.trim() ? renderPreview(rendered, kind) : 'Nothing to preview yet.');
+            }
+            syncScroll(field, preview);
         }
 
         function togglePreview(show) {
@@ -522,6 +537,28 @@
         toolbar.append(previewButton);
 
         if (isDescription) {
+            const syncScrollKey = 'swe-description-sync-scroll';
+            const syncLabel = document.createElement('label');
+            syncLabel.className = 'swe-sync-scroll';
+            syncCheckbox = document.createElement('input');
+            syncCheckbox.type = 'checkbox';
+            syncCheckbox.checked = true;
+            try {
+                syncCheckbox.checked = localStorage.getItem(syncScrollKey) !== 'false';
+            } catch {
+                // Keep the option available when browser storage is blocked.
+            }
+            syncCheckbox.addEventListener('change', () => {
+                syncScroll(field, preview);
+                try {
+                    localStorage.setItem(syncScrollKey, String(syncCheckbox.checked));
+                } catch {
+                    // The checkbox still controls the current page.
+                }
+            });
+            syncLabel.append(syncCheckbox, 'Sync scroll');
+            toolbar.append(syncLabel);
+
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
             help.textContent = '?';
             help.title = 'Formatting help';
@@ -532,6 +569,11 @@
             editor.className = 'swe-description';
             field.before(editor);
             editor.append(toolbar, field, status, preview);
+            for (const [source, target] of [[field, preview], [preview, field]]) {
+                source.addEventListener('scroll', () => {
+                    if (source.scrollTop !== synchronizedScroll.get(source)) syncScroll(source, target);
+                });
+            }
         } else {
             field.before(toolbar);
             field.after(status, preview);
@@ -556,6 +598,9 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
+        .swe-sync-scroll { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px;
+            min-height: 30px; color: #c6d4df; font-size: 13px; cursor: pointer; }
+        .swe-sync-scroll > input { margin: 0; }
         .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
