@@ -4,7 +4,17 @@ A userscript that adds BBCode formatting and a live preview to Steam Workshop de
 
 ## Install
 
-1. Install Tampermonkey or Violentmonkey in your browser.
+Install Tampermonkey for your browser using the links below. You can also use Violentmonkey.
+
+| Browser | Tampermonkey |
+| --- | --- |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_32x32.png" width="20" height="20" alt=""> Chrome | [Chrome Web Store](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/edge/edge_32x32.png" width="20" height="20" alt=""> Microsoft Edge | [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/iikmkjmpaadaobahmlepeloendndfphd) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/firefox/firefox_32x32.png" width="20" height="20" alt=""> Firefox | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/tampermonkey/) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/opera/opera_32x32.png" width="20" height="20" alt=""> Opera | [Opera Add-ons](https://addons.opera.com/en/extensions/details/tampermonkey-beta/) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/safari/safari_32x32.png" width="20" height="20" alt=""> Safari | [App Store](https://apps.apple.com/app/tampermonkey/id6738342400) |
+
+1. Install a userscript manager.
 2. Open [steam-workshop-editor.user.js](https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js) and confirm the installation.
 3. Reload Steam Community and open a supported editor.
 
