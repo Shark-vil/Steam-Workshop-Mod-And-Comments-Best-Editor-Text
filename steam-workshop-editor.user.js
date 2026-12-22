@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.7.0
+// @version      1.7.1
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -504,6 +504,7 @@
         preview.hidden = true;
         let rendered;
         let syncCheckbox;
+        let syncLabel;
         const synchronizedScroll = new WeakMap();
 
         function syncScroll(source, target) {
@@ -527,6 +528,7 @@
 
         function togglePreview(show) {
             preview.hidden = !show;
+            if (syncLabel) syncLabel.hidden = !show;
             previewButton.setAttribute('aria-expanded', String(show));
             if (show) updatePreview();
         }
@@ -538,8 +540,9 @@
 
         if (isDescription) {
             const syncScrollKey = 'swe-description-sync-scroll';
-            const syncLabel = document.createElement('label');
+            syncLabel = document.createElement('label');
             syncLabel.className = 'swe-sync-scroll';
+            syncLabel.hidden = true;
             syncCheckbox = document.createElement('input');
             syncCheckbox.type = 'checkbox';
             syncCheckbox.checked = true;
@@ -557,13 +560,11 @@
                 }
             });
             syncLabel.append(syncCheckbox, 'Sync scroll');
-            toolbar.append(syncLabel);
-
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
             help.textContent = '?';
             help.title = 'Formatting help';
             help.setAttribute('aria-label', 'Formatting help');
-            toolbar.append(help);
+            toolbar.append(help, syncLabel);
             // Steam gives the description a single cell in its form grid.
             const editor = document.createElement('div');
             editor.className = 'swe-description';
@@ -598,9 +599,10 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-sync-scroll { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px;
-            min-height: 30px; color: #c6d4df; font-size: 13px; cursor: pointer; }
-        .swe-sync-scroll > input { margin: 0; }
+        .swe-sync-scroll:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px;
+            min-height: 30px; border-radius: 2px; background: #101923; color: #c6d4df; font-size: 13px; cursor: pointer; }
+        .swe-sync-scroll:hover, .swe-sync-scroll:has(input:checked) { background: #294155; color: #fff; }
+        .swe-sync-scroll > input { margin: 0; accent-color: #9bd6fb; cursor: pointer; }
         .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
