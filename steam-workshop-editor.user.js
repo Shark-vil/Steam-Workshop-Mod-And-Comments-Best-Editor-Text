@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.3.0
+// @version      1.4.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -320,7 +320,7 @@
         const tools = [
             ['b', 'B', 'Bold', 'BoldSelection'], ['u', 'U', 'Underline', 'UnderlineSelection'],
             ['i', 'i', 'Italic', 'ItalicizeSelection'], ['strike', 'ab', 'Strikethrough', 'StrikethroughSelection'],
-            ['spoiler', 'Spoiler', 'Spoiler'], ['url', 'Link', 'Insert link', 'ShowURLDialog'],
+            ['spoiler', '◩', 'Spoiler'], ['url', '↗', 'Insert link', 'ShowURLDialog'],
             ['list', 'List', 'Bulleted list', 'MakeListFromSelection'], ['h1', 'H1', 'Heading 1', 'H1Selection'],
         ];
         const lists = [['list', '☷', 'Bulleted list'], ['olist', '≡', 'Numbered list']];
@@ -328,6 +328,8 @@
         const moreTools = [['hr', '―', 'Horizontal rule'], ['noparse', '[]', 'Literal text']];
         if (isDescription) moreTools.unshift(['table', '▦', 'Table'], ['img', '▧', 'Image']);
         if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block']);
+        const commonTools = tools.slice(0, 6);
+        const secondaryTools = isComment ? moreTools : [...lists, ...headings, ...moreTools];
         const actions = {
             url: () => insertLink(), img: () => insertLink(true),
             hr: () => {
@@ -351,13 +353,13 @@
             return control;
         }
 
-        function dropdown(label, entries) {
+        function overflowMenu(entries, onAction) {
             const group = document.createElement('div');
             group.className = 'swe-dropdown';
             const options = document.createElement('div');
             options.className = 'swe-options';
             options.hidden = true;
-            const trigger = button(label, label, event => {
+            const trigger = button('⋯', 'More formatting options', event => {
                 show(event.pointerType === 'mouse' || options.hidden);
             });
             function show(open) {
@@ -365,10 +367,10 @@
                 trigger.setAttribute('aria-expanded', String(open));
             }
             show(false);
-            for (const [tag, , title] of entries) {
-                options.append(button(title, title, () => {
+            for (const entry of entries) {
+                options.append(formatButton(entry, entry[1], () => {
                     show(false);
-                    run(tag);
+                    onAction(entry[0]);
                 }));
             }
             group.append(trigger, options);
@@ -401,15 +403,12 @@
             popup.setAttribute('popover', 'manual');
             popup.setAttribute('role', 'group');
             popup.setAttribute('aria-label', 'Format selected text');
-            const icons = tools.slice(0, 6).map(([tag, label, title]) =>
-                [tag, tag === 'spoiler' ? '◩' : tag === 'url' ? '↗' : label, title]);
-            if (!isComment) icons.push(...lists, ...headings);
-            for (const entry of [...icons, ...moreTools]) {
-                popup.append(formatButton(entry, entry[1], () => {
-                    popup.hidePopover();
-                    run(entry[0]);
-                }));
+            function apply(tag) {
+                popup.hidePopover();
+                run(tag);
             }
+            for (const entry of commonTools) popup.append(formatButton(entry, entry[1], () => apply(entry[0])));
+            popup.append(overflowMenu(secondaryTools, apply));
             field.after(popup);
 
             function show(x, y) {
@@ -419,20 +418,28 @@
                     return;
                 }
                 popup.showPopover();
-                popup.style.left = `${Math.max(4, Math.min(x, document.documentElement.clientWidth - popup.offsetWidth - 4))}px`;
-                popup.style.top = `${Math.max(4, y - popup.offsetHeight - 8)}px`;
+                const left = x - popup.offsetWidth / 2;
+                popup.style.left = `${Math.max(4, Math.min(left, document.documentElement.clientWidth - popup.offsetWidth - 4))}px`;
+                const above = y - popup.offsetHeight - 8;
+                popup.style.top = `${Math.max(4, Math.min(above >= 4 ? above : y + 24, window.innerHeight - popup.offsetHeight - 4))}px`;
             }
 
-            field.addEventListener('pointerdown', () => {
+            field.addEventListener('pointerdown', start => {
                 popup.hidePopover();
-                window.addEventListener('pointerup', event => {
-                    requestAnimationFrame(() => show(event.clientX, event.clientY));
+                window.addEventListener('pointerup', end => {
+                    if (start.pointerId !== end.pointerId) return;
+                    requestAnimationFrame(() => {
+                        const rect = field.getBoundingClientRect();
+                        const x = Math.max(rect.left, Math.min((start.clientX + end.clientX) / 2, rect.right));
+                        const y = Math.max(rect.top, Math.min(start.clientY, end.clientY));
+                        show(x, y);
+                    });
                 }, { once: true });
             });
             field.addEventListener('keyup', event => {
                 if (event.shiftKey || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')) {
                     const rect = field.getBoundingClientRect();
-                    show(rect.left, rect.top);
+                    show(rect.left + rect.width / 2, rect.top);
                 } else if (field.selectionStart === field.selectionEnd) popup.hidePopover();
             });
             field.addEventListener('input', () => popup.hidePopover());
@@ -494,11 +501,7 @@
         toolbar.className = 'swe-toolbar';
         toolbar.setAttribute('role', 'group');
         toolbar.setAttribute('aria-label', 'Text formatting');
-        toolbar.append(...tools.slice(0, 6).map(entry => formatButton(entry)));
-        if (!isComment) {
-            toolbar.append(dropdown('List', lists), dropdown('Heading', headings));
-        }
-        toolbar.append(dropdown('More', moreTools));
+        toolbar.append(...[...commonTools, ...secondaryTools].map(entry => formatButton(entry)));
 
         const preview = document.createElement('div');
         preview.id = `swe-preview-${++previewCount}`;
@@ -521,14 +524,14 @@
             if (show) updatePreview();
         }
 
-        const previewButton = button('Preview', 'Toggle local preview', () => togglePreview(preview.hidden));
+        const previewButton = button('◉', 'Toggle local preview', () => togglePreview(preview.hidden));
         previewButton.setAttribute('aria-controls', preview.id);
         previewButton.setAttribute('aria-expanded', 'false');
         toolbar.append(previewButton);
 
         if (isDescription) {
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
-            help.textContent = 'Help';
+            help.textContent = '?';
             help.title = 'Formatting help';
             help.setAttribute('aria-label', 'Formatting help');
             toolbar.append(help);
@@ -561,22 +564,21 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
             background: #101923; color: #c6d4df; border: 0; border-radius: 2px;
-            padding: 0 6px; min-width: 28px; min-height: 30px; font: inherit; font-size: 13px;
+            padding: 0 5px; min-width: 24px; min-height: 30px; font: inherit; font-size: 13px;
             line-height: 1; cursor: pointer; text-decoration: none;
         }
-        .swe-dropdown { position: relative; }
-        .swe-dropdown > button::after { content: '▾'; margin-inline-start: 4px; }
-        .swe-options { position: absolute; z-index: 20; inset-inline-start: 0; top: 100%; padding: 3px;
+        .swe-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: 2px; }
+        .swe-options { position: absolute; z-index: 20; inset-inline: 0; top: 100%; padding: 3px;
             border: 1px solid #536a7d; border-radius: 3px; background: #182331; }
-        .swe-options button { display: flex; width: 100%; justify-content: flex-start; white-space: nowrap; }
         .swe-selection:not(:popover-open) { display: none; }
         .swe-selection:popover-open { position: fixed; inset: auto; margin: 0; padding: 4px;
             max-width: calc(100vw - 8px); box-sizing: border-box; border: 1px solid #536a7d;
-            border-radius: 4px; background: #182331; gap: 2px; }
+            border-radius: 4px; background: #182331; gap: 2px; overflow: visible; }
+        .swe-selection button { min-width: 24px; min-height: 26px; padding-inline: 4px; }
         .swe-toolbar > :is(a, button[aria-controls]) { color: #9bd6fb; }
         .swe-toolbar :is(button, a):hover, .swe-dialog button:hover,
         .swe-toolbar button[aria-expanded=true] { background: #294155; color: #fff; }
@@ -587,7 +589,7 @@
             outline: 2px solid #66c0f4; outline-offset: 2px;
         }
         .swe-preview a { color: #9bd6fb; }
-        .swe-toolbar > :is(.swe-b, .swe-i, .swe-u) { font-family: Georgia, serif; font-size: 17px; }
+        .swe-toolbar :is(.swe-b, .swe-i, .swe-u) { font-family: Georgia, serif; font-size: 17px; }
         .swe-toolbar .swe-b, .swe-toolbar .swe-h1 { font-weight: bold; }
         .swe-toolbar .swe-i { font-style: italic; }
         .swe-toolbar .swe-u { text-decoration: underline; }
