@@ -4,9 +4,14 @@ A userscript that adds BBCode formatting and a live preview to Steam Workshop de
 
 ## Demo
 
+<details>
+<summary>Show screenshots</summary>
+
 <a href="https://i.imgur.com/7PS3w4Y.png"><img src="https://i.imgur.com/7PS3w4Y.png" width="720" alt="Steam Workshop Editor Tools screenshot 1"></a>
 
 <a href="https://i.imgur.com/qq2SSzU.png"><img src="https://i.imgur.com/qq2SSzU.png" width="720" alt="Steam Workshop Editor Tools screenshot 2"></a>
+
+</details>
 
 ## Install
 
