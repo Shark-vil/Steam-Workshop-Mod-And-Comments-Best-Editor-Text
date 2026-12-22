@@ -1,0 +1,520 @@
+// ==UserScript==
+// @name         Steam Workshop Editor Tools
+// @namespace    steam-workshop-editor-tools
+// @version      1.0.0
+// @description  BBCode tools and preview for Workshop editors, with improved group announcement controls.
+// @match        https://steamcommunity.com/sharedfiles/itemedittext*
+// @match        https://steamcommunity.com/workshop/itemedittext*
+// @match        https://steamcommunity.com/sharedfiles/filedetails*
+// @match        https://steamcommunity.com/workshop/filedetails*
+// @match        https://steamcommunity.com/groups/*/announcements/*
+// @run-at       document-idle
+// @grant        none
+// @noframes
+// ==/UserScript==
+
+(() => {
+    'use strict';
+
+    const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'details', url: 'a' };
+    const blocks = { h1: 'h1', h2: 'h2', h3: 'h3', list: 'ul', olist: 'ol', quote: 'blockquote',
+        table: 'table', tr: 'tr', th: 'th', td: 'td' };
+    const commentFields = 'textarea.commentthread_textarea[id^="commentthread_PublishedFile_"], '
+        + '[id^="commentthread_PublishedFile_"][id$="_area"] textarea[id^="comment_edit_text_"]';
+    const attached = new WeakSet();
+    let previewCount = 0;
+    let linkDialog;
+
+    function webURL(value) {
+        const text = value.trim();
+        if (!text || /[\s\u0000-\u001f\\]/.test(text)) return null;
+        const candidate = text.startsWith('//') ? `https:${text}`
+            : /^[\w.-]+\.\w+(?::\d+)?(?:[/?#]|$)/u.test(text) ? `https://${text}` : text;
+        if (!/^https?:\/\//i.test(candidate)) return null;
+        const url = URL.parse(candidate);
+        return url && !url.username && !url.password ? url : null;
+    }
+
+    function makeLink(url) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        return link;
+    }
+
+    function appendText(node, text, autoLink) {
+        if (autoLink) {
+            let end = 0;
+            for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>"\[\]]+/gi)) {
+                const label = match[0].replace(/[.,!?;:)]+$/, '');
+                const url = webURL(label);
+                if (!url) continue;
+                node.append(text.slice(end, match.index));
+                const link = makeLink(url);
+                link.textContent = label;
+                node.append(link);
+                end = match.index + label.length;
+            }
+            text = text.slice(end);
+        }
+        if (text) node.append(text);
+    }
+
+    function renderPreview(value, isComment) {
+        const output = document.createDocumentFragment();
+        const stack = [{ tag: '', node: output }];
+        const tags = isComment ? inline : { ...inline, ...blocks };
+        // shortcut: Steam widgets are shown as links, add a renderer if a public preview API becomes available.
+        const tokens = /\[(noparse|code|img|url)\]([\s\S]*?)\[\/\1\]|\[(\/?)(\*|[a-z][a-z0-9]*)(?:[= ]([^\]\n]*))?\]/gi;
+        let end = 0;
+        let afterBlock = false;
+
+        for (const match of value.matchAll(tokens)) {
+            const [token, rawTag, rawText, closing, name, argument] = match;
+            const tag = (rawTag || name).toLowerCase();
+            const { node, tag: parent } = stack.at(-1);
+            const inLink = stack.some(entry => entry.tag === 'url');
+            let text = value.slice(end, match.index);
+            if (afterBlock) text = text.replace(/^\n/, '');
+            afterBlock = false;
+            if (['list', 'olist', 'table', 'tr'].includes(parent) && !text.trim()) text = '';
+            if (parent === '*' && (tag === '*' || (closing && ['list', 'olist'].includes(tag)))) {
+                text = text.trimEnd();
+            }
+            appendText(node, text, !inLink);
+            end = match.index + token.length;
+
+            if (rawTag) {
+                const url = ['img', 'url'].includes(tag) ? webURL(rawText) : null;
+                if (tag === 'noparse') node.append(rawText);
+                else if (tag === 'code' && !isComment) {
+                    const pre = document.createElement('pre');
+                    pre.textContent = rawText;
+                    node.append(pre);
+                    afterBlock = true;
+                } else if (tag === 'img' && !isComment && url) {
+                    const img = document.createElement('img');
+                    img.alt = 'Workshop image';
+                    img.referrerPolicy = 'no-referrer';
+                    img.loading = 'lazy';
+                    img.src = url;
+                    node.append(img);
+                } else if (tag === 'url' && !inLink && url) {
+                    const link = makeLink(url);
+                    link.textContent = rawText.trim();
+                    node.append(link);
+                } else node.append(token);
+                continue;
+            }
+
+            if (tag === 'hr' && argument === undefined) {
+                if (!closing) {
+                    node.append(document.createElement('hr'));
+                    afterBlock = true;
+                } else if (value.slice(match.index - 4, match.index).toLowerCase() === '[hr]') afterBlock = true;
+                else node.append(token);
+                continue;
+            }
+
+            if (closing) {
+                const open = stack.findLastIndex(entry => entry.tag === tag);
+                if (open > 0) {
+                    stack.length = open;
+                    afterBlock = Object.hasOwn(blocks, tag);
+                } else node.append(token);
+                continue;
+            }
+
+            if (tag === '*' && !isComment) {
+                const list = stack.findLastIndex(entry => entry.tag === 'list' || entry.tag === 'olist');
+                if (list > 0) {
+                    stack.length = list + 1;
+                    const item = document.createElement('li');
+                    stack[list].node.append(item);
+                    stack.push({ tag, node: item });
+                    continue;
+                }
+            }
+
+            const url = tag === 'url' && argument && !inLink ? webURL(argument) : null;
+            if (!Object.hasOwn(tags, tag) || (tag === 'url' && !url)
+                || (tag === 'tr' && parent !== 'table') || (['th', 'td'].includes(tag) && parent !== 'tr')) {
+                node.append(token);
+                continue;
+            }
+
+            const element = url ? makeLink(url) : document.createElement(tags[tag]);
+            if (tag === 'spoiler') {
+                element.className = 'swe-spoiler';
+                const summary = document.createElement('summary');
+                summary.textContent = 'Spoiler';
+                element.append(summary);
+            }
+            if (tag === 'quote' && argument) {
+                const author = document.createElement('cite');
+                author.textContent = `Originally posted by ${argument}`;
+                element.append(author);
+            }
+            if (tag === 'table' && /(?:^|\s)noborder=1(?:\s|$)/i.test(argument ?? '')) element.classList.add('swe-borderless');
+            if (tag === 'table' && /(?:^|\s)equalcells=1(?:\s|$)/i.test(argument ?? '')) element.classList.add('swe-equal-cells');
+            node.append(element);
+            stack.push({ tag, node: element });
+        }
+
+        const tail = value.slice(end);
+        appendText(stack.at(-1).node, afterBlock ? tail.replace(/^\n/, '') : tail, !stack.some(entry => entry.tag === 'url'));
+        return output;
+    }
+
+    function selection(field) {
+        const { selectionStart: start, selectionEnd: end, selectionDirection: direction, value } = field;
+        return { start, end, direction, text: value.slice(start, end) };
+    }
+
+    function attach(field, kind, nativeToolbar) {
+        if (attached.has(field)) return;
+        attached.add(field);
+
+        const isComment = kind === 'comment';
+        const status = document.createElement('div');
+        status.className = 'swe-status';
+        status.setAttribute('role', 'status');
+
+        function edit(range, replacement, selectFrom, selectTo = selectFrom) {
+            if (field.matches(':disabled, [readonly]')) return false;
+            const length = field.value.length - (range.end - range.start) + replacement.length;
+            if (field.maxLength >= 0 && length > field.maxLength && length > field.value.length) {
+                status.textContent = `This edit would exceed Steam’s ${field.maxLength}-character limit.`;
+                status.scrollIntoView({ block: 'nearest' });
+                return false;
+            }
+
+            status.textContent = '';
+            const scroll = field.scrollTop;
+            field.focus({ preventScroll: true });
+            field.setSelectionRange(range.start, range.end);
+            // insertText uses the textarea’s native undo history where supported.
+            if (!document.execCommand(replacement ? 'insertText' : 'delete', false, replacement)) {
+                field.setRangeText(replacement, range.start, range.end);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            field.setSelectionRange(range.start + selectFrom, range.start + selectTo, range.direction);
+            field.scrollTop = scroll;
+            if (isComment) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+            return true;
+        }
+
+        function wrap(tag) {
+            const range = selection(field);
+            const open = `[${tag}]`;
+            const close = `[/${tag}]`;
+            const lower = range.text.toLowerCase();
+            const isList = tag === 'list' || tag === 'olist';
+            const stripItems = text => isList ? text.replace(/^\n|\n$/g, '').replace(/^[ \t]*\[\*\][ \t]?/gim, '') : text;
+            let content;
+            if (lower.startsWith(open) && lower.endsWith(close) && lower.indexOf(close) === lower.length - close.length) {
+                content = stripItems(range.text.slice(open.length, -close.length));
+            } else if (range.start >= open.length && !lower.includes(close)
+                && field.value.slice(range.start - open.length, range.start).toLowerCase() === open
+                && field.value.slice(range.end, range.end + close.length).toLowerCase() === close) {
+                content = stripItems(range.text);
+                range.start -= open.length;
+                range.end += close.length;
+            }
+            if (content !== undefined) {
+                edit(range, content, 0, content.length);
+                return;
+            }
+
+            if (isList) {
+                const before = range.start && field.value[range.start - 1] !== '\n' ? '\n' : '';
+                const after = range.end < field.value.length && field.value[range.end] !== '\n' ? '\n' : '';
+                const lines = range.text.split('\n').map(line => line.replace(/^\s*(?:\[\*\][ \t]*|[-*•]\s+|\d+[.)]\s+)/, ''));
+                const items = `\n${lines.map(line => `[*] ${line}`).join('\n')}\n`;
+                const replacement = `${before}${open}${items}${close}${after}`;
+                const caret = before.length + open.length + '\n[*] '.length;
+                edit(range, replacement, range.text ? before.length : caret,
+                    range.text ? replacement.length - after.length : caret);
+                return;
+            }
+
+            edit(range, open + range.text + close, open.length, open.length + range.text.length);
+        }
+
+        function insertLink(image = false) {
+            if (field.matches(':disabled, [readonly]')) return;
+            const range = selection(field);
+            if (!linkDialog) {
+                linkDialog = document.createElement('dialog');
+                linkDialog.className = 'swe-dialog';
+                linkDialog.setAttribute('aria-labelledby', 'swe-link-title');
+                linkDialog.innerHTML = `
+                    <form method="dialog">
+                        <h2 id="swe-link-title"></h2>
+                        <label>URL <input name="url" type="text" inputmode="url" required autofocus></label>
+                        <label>Link text <input name="label" type="text"></label>
+                        <div><button type="button">Cancel</button><button type="submit">Insert</button></div>
+                    </form>`;
+                document.body.append(linkDialog);
+            }
+
+            const form = linkDialog.querySelector('form');
+            const urlInput = form.elements.url;
+            const labelInput = form.elements.label;
+            const selectedURL = webURL(range.text);
+            linkDialog.querySelector('h2').textContent = image ? 'Insert image' : 'Insert link';
+            urlInput.value = selectedURL ? range.text.trim() : '';
+            urlInput.setCustomValidity('');
+            urlInput.oninput = () => urlInput.setCustomValidity('');
+            labelInput.value = image || selectedURL ? '' : range.text;
+            labelInput.parentElement.hidden = image;
+            form.querySelector('[type=button]').onclick = () => linkDialog.close();
+            linkDialog.onclose = () => field.focus({ preventScroll: true });
+            form.onsubmit = event => {
+                event.preventDefault();
+                const url = webURL(urlInput.value);
+                if (!url || /[\[\]]/.test(url.host)) {
+                    urlInput.setCustomValidity('Enter a website address using HTTP or HTTPS.');
+                    urlInput.reportValidity();
+                    return;
+                }
+                const address = url.href.replace(/\[/g, '%5B').replace(/\]/g, '%5D');
+                const label = labelInput.value.trim() ? labelInput.value : address;
+                const open = `[url=${address}]`;
+                const replacement = image ? `[img]${address}[/img]` : `${open}${label}[/url]`;
+                linkDialog.close();
+                edit(range, replacement, image ? 0 : open.length, image ? replacement.length : open.length + label.length);
+            };
+            linkDialog.showModal();
+            urlInput.select();
+        }
+
+        function keepSelection(control) {
+            control.addEventListener('mousedown', event => {
+                if (event.button === 0) event.preventDefault();
+            });
+        }
+
+        function button(label, title, action) {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.textContent = label;
+            control.title = title;
+            control.setAttribute('aria-label', title);
+            keepSelection(control);
+            control.addEventListener('click', action);
+            return control;
+        }
+
+        const tools = [
+            ['b', 'B', 'Bold', 'BoldSelection'], ['i', 'I', 'Italic', 'ItalicizeSelection'],
+            ['u', 'U', 'Underline', 'UnderlineSelection'], ['strike', 'S', 'Strikethrough', 'StrikethroughSelection'],
+            ['spoiler', 'Spoiler', 'Spoiler'], ['url', 'Link', 'Insert link', 'ShowURLDialog'],
+            ['list', 'Bullets', 'Bulleted list', 'MakeListFromSelection'], ['h1', 'H1', 'Heading 1', 'H1Selection'],
+        ];
+        const actions = {
+            url: () => insertLink(), img: () => insertLink(true),
+            hr: () => {
+                const range = selection(field);
+                range.start = range.end;
+                const rule = '[hr][/hr]';
+                edit(range, rule, rule.length);
+            },
+            table: () => {
+                const range = selection(field);
+                const open = '[table]\n[tr][th]';
+                edit(range, `${open}${range.text}[/th][th][/th][/tr]\n[tr][td][/td][td][/td][/tr]\n[/table]`,
+                    open.length, open.length + range.text.length);
+            },
+        };
+        const run = tag => Object.hasOwn(actions, tag) ? actions[tag]() : wrap(tag);
+
+        field.addEventListener('keydown', event => {
+            if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.isComposing
+                || field.matches(':disabled, [readonly]')) return;
+            const tag = { b: 'b', i: 'i', u: 'u', k: 'url' }[event.key.toLowerCase()];
+            if (!tag) return;
+            event.preventDefault();
+            if (!event.repeat) run(tag);
+        });
+
+        if (nativeToolbar) {
+            for (const [tag, , title, nativeAction] of tools) {
+                if (!nativeAction) continue;
+                const href = nativeAction === 'ShowURLDialog' ? nativeAction : `BBCode_${nativeAction}`;
+                const control = nativeToolbar.querySelector(`[href^="javascript:${href}("]`);
+                if (!control) continue;
+                control.href = '#';
+                control.title = title;
+                control.setAttribute('aria-label', title);
+                control.setAttribute('role', 'button');
+                keepSelection(control);
+                control.onclick = event => {
+                    event.preventDefault();
+                    run(tag);
+                };
+                control.addEventListener('keydown', event => {
+                    if (event.key === ' ') {
+                        event.preventDefault();
+                        if (!event.repeat) run(tag);
+                    }
+                });
+            }
+            field.after(status);
+            return;
+        }
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'swe-toolbar';
+        toolbar.setAttribute('role', 'group');
+        toolbar.setAttribute('aria-label', 'Text formatting');
+        for (const [tag, label, title] of tools.slice(0, isComment ? 6 : 8)) {
+            const control = button(label, title, () => run(tag));
+            control.classList.add(`swe-${tag}`);
+            toolbar.append(control);
+        }
+
+        const more = document.createElement('select');
+        more.setAttribute('aria-label', 'More formatting options');
+        more.add(new Option('More formatting', ''));
+        if (!isComment) {
+            for (const [tag, label] of [['h2', 'Heading 2'], ['h3', 'Heading 3'], ['olist', 'Numbered list'],
+                ['quote', 'Quote'], ['code', 'Code block'], ['table', 'Table'], ['img', 'Image']]) {
+                more.add(new Option(label, tag));
+            }
+        }
+        more.add(new Option('Horizontal rule', 'hr'));
+        more.add(new Option('Literal text', 'noparse'));
+        more.onchange = () => {
+            const tag = more.value;
+            more.value = '';
+            if (tag) run(tag);
+        };
+        toolbar.append(more);
+
+        const preview = document.createElement('div');
+        preview.id = `swe-preview-${++previewCount}`;
+        preview.className = 'swe-preview';
+        preview.setAttribute('role', 'region');
+        preview.setAttribute('aria-label', 'Local preview');
+        preview.tabIndex = 0;
+        preview.hidden = true;
+        let rendered;
+
+        function updatePreview() {
+            if (preview.hidden || rendered === field.value) return;
+            rendered = field.value;
+            preview.replaceChildren(rendered.trim() ? renderPreview(rendered, isComment) : 'Nothing to preview yet.');
+        }
+
+        function togglePreview(show) {
+            preview.hidden = !show;
+            previewButton.setAttribute('aria-expanded', String(show));
+            previewButton.textContent = show ? 'Hide preview' : 'Preview';
+            if (show) updatePreview();
+        }
+
+        const previewButton = button('Preview', 'Toggle local preview', () => togglePreview(preview.hidden));
+        previewButton.setAttribute('aria-controls', preview.id);
+        previewButton.setAttribute('aria-expanded', 'false');
+        toolbar.append(previewButton);
+
+        if (!isComment) {
+            const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
+            help.textContent = 'Formatting help';
+            toolbar.append(help);
+            // Steam gives the description a single cell in its form grid.
+            const editor = document.createElement('div');
+            editor.className = 'swe-description';
+            field.before(editor);
+            editor.append(toolbar, field, status, preview);
+        } else {
+            field.before(toolbar);
+            field.after(status, preview);
+        }
+
+        field.addEventListener('input', () => {
+            status.textContent = '';
+            updatePreview();
+        });
+        field.addEventListener('focus', updatePreview);
+        field.form?.addEventListener('submit', () => togglePreview(false), true);
+        field.form?.addEventListener('reset', () => togglePreview(false), true);
+        if (isComment) {
+            const submit = document.getElementById(field.id.replace(/_textarea$/, '_submit'));
+            if (submit && submit !== field) submit.addEventListener('click', () => togglePreview(false));
+        }
+    }
+
+    const style = document.createElement('style');
+    style.textContent = `
+        .swe-description { min-width: 0; }
+        .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
+        .swe-description > .swe-toolbar { margin-top: 0; }
+        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0; }
+        .swe-toolbar button, .swe-toolbar select, .swe-dialog button {
+            background: #294155; color: #e4eef6; border: 1px solid #536a7d;
+            border-radius: 3px; padding: 4px 8px; min-height: 28px; font: inherit; cursor: pointer;
+        }
+        .swe-toolbar button:hover, .swe-toolbar select:hover, .swe-dialog button:hover,
+        .swe-toolbar button[aria-expanded=true] { background: #41647f; }
+        .swe-toolbar :focus-visible, .swe-preview :focus-visible, .swe-dialog :focus-visible {
+            outline: 2px solid #66c0f4; outline-offset: 2px;
+        }
+        .swe-toolbar a, .swe-preview a { color: #9bd6fb; }
+        .swe-toolbar .swe-b { font-weight: bold; }
+        .swe-toolbar .swe-i { font-style: italic; }
+        .swe-toolbar .swe-u { text-decoration: underline; }
+        .swe-toolbar .swe-strike { text-decoration: line-through; }
+        .swe-status:not(:empty) { margin: 5px 0; color: #ffce89; }
+        .swe-preview {
+            margin: 6px 0; padding: 9px 12px; background: #182331; border: 1px solid #536a7d;
+            border-radius: 3px; color: #e4eef6; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5;
+        }
+        .swe-description > .swe-preview { max-height: 60vh; overflow: auto; }
+        .swe-preview :is(h1, h2, h3) { color: #9bd6fb; margin: 4px 0; font-weight: 600; }
+        .swe-preview h1 { font-size: 1.4em; }
+        .swe-preview h2 { font-size: 1.25em; }
+        .swe-preview h3 { font-size: 1.1em; }
+        .swe-preview :is(ul, ol) { margin: 4px 0; padding-inline-start: 28px; }
+        .swe-preview blockquote { margin: 6px 0; padding: 5px 10px; border-inline-start: 3px solid #536a7d; }
+        .swe-preview cite { display: block; color: #a7bdd0; }
+        .swe-preview pre { white-space: pre-wrap; background: #101923; padding: 8px; }
+        .swe-preview img { max-width: 100%; height: auto; }
+        .swe-preview table { border-collapse: collapse; }
+        .swe-preview .swe-equal-cells { table-layout: fixed; width: 100%; }
+        .swe-preview :is(th, td) { border: 1px solid #536a7d; padding: 4px 8px; }
+        .swe-preview .swe-borderless :is(th, td) { border: 0; }
+        .swe-spoiler { display: inline-block; background: #0e1620; padding: 0 5px; }
+        .swe-spoiler summary { cursor: pointer; }
+        .swe-dialog { box-sizing: border-box; width: min(390px, 94vw); color: #e4eef6; background: #182331;
+            border: 1px solid #536a7d; border-radius: 5px; padding: 16px; }
+        .swe-dialog::backdrop { background: #000a; }
+        .swe-dialog h2 { color: inherit; font-size: 1.2em; margin: 0 0 10px; }
+        .swe-dialog label:not([hidden]) { display: block; margin: 8px 0; }
+        .swe-dialog input { box-sizing: border-box; display: block; width: 100%; margin-top: 4px;
+            padding: 6px; border: 1px solid #536a7d; background: #101923; color: #e4eef6; }
+        .swe-dialog form > div { display: flex; justify-content: flex-end; gap: 6px; }
+    `;
+    document.head.append(style);
+
+    const description = document.querySelector('#ItemEditText textarea[name="description"]');
+    if (description) attach(description, 'description');
+    const announcement = document.querySelector('textarea#body[name="body"]');
+    const nativeToolbar = announcement?.closest('.formRowFields')?.querySelector('.editGuideSubSectionControls');
+    if (nativeToolbar) attach(announcement, 'announcement', nativeToolbar);
+
+    document.querySelectorAll(commentFields).forEach(field => attach(field, 'comment'));
+    if (/\/(?:sharedfiles|workshop)\/filedetails\/?$/.test(location.pathname)) {
+        new MutationObserver(records => {
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (!(node instanceof Element)) continue;
+                    if (node.matches(commentFields)) attach(node, 'comment');
+                    node.querySelectorAll(commentFields).forEach(field => attach(field, 'comment'));
+                }
+            }
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+})();
