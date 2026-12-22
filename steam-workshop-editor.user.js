@@ -1,16 +1,18 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.0.1
+// @version      1.1.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
-// @description  BBCode tools and preview for Workshop editors, with improved group announcement controls.
+// @description  BBCode tools and preview for Workshop editors and profile comments, with improved group announcement controls.
 // @match        https://steamcommunity.com/sharedfiles/itemedittext*
 // @match        https://steamcommunity.com/workshop/itemedittext*
 // @match        https://steamcommunity.com/sharedfiles/filedetails*
 // @match        https://steamcommunity.com/workshop/filedetails*
 // @match        https://steamcommunity.com/groups/*/announcements/*
+// @match        https://steamcommunity.com/id/*
+// @match        https://steamcommunity.com/profiles/*
 // @run-at       document-idle
 // @grant        none
 // @noframes
@@ -22,8 +24,10 @@
     const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'details', url: 'a' };
     const blocks = { h1: 'h1', h2: 'h2', h3: 'h3', list: 'ul', olist: 'ol', quote: 'blockquote',
         table: 'table', tr: 'tr', th: 'th', td: 'td' };
-    const commentFields = 'textarea.commentthread_textarea[id^="commentthread_PublishedFile_"], '
-        + '[id^="commentthread_PublishedFile_"][id$="_area"] textarea[id^="comment_edit_text_"]';
+    const commentFields = ['PublishedFile', 'Profile'].flatMap(type => [
+        `textarea.commentthread_textarea[id^="commentthread_${type}_"]`,
+        `[id^="commentthread_${type}_"][id$="_area"] textarea[id^="comment_edit_text_"]`,
+    ]).join(', ');
     const attached = new WeakSet();
     let previewCount = 0;
     let linkDialog;
@@ -311,8 +315,8 @@
         }
 
         const tools = [
-            ['b', 'B', 'Bold', 'BoldSelection'], ['i', 'I', 'Italic', 'ItalicizeSelection'],
-            ['u', 'U', 'Underline', 'UnderlineSelection'], ['strike', 'S', 'Strikethrough', 'StrikethroughSelection'],
+            ['b', 'B', 'Bold', 'BoldSelection'], ['u', 'U', 'Underline', 'UnderlineSelection'],
+            ['i', 'i', 'Italic', 'ItalicizeSelection'], ['strike', 'ab', 'Strikethrough', 'StrikethroughSelection'],
             ['spoiler', 'Spoiler', 'Spoiler'], ['url', 'Link', 'Insert link', 'ShowURLDialog'],
             ['list', 'Bullets', 'Bulleted list', 'MakeListFromSelection'], ['h1', 'H1', 'Heading 1', 'H1Selection'],
         ];
@@ -380,7 +384,8 @@
 
         const more = document.createElement('select');
         more.setAttribute('aria-label', 'More formatting options');
-        more.add(new Option('More formatting', ''));
+        more.title = 'More formatting options';
+        more.add(new Option('More', ''));
         if (!isComment) {
             for (const [tag, label] of [['h2', 'Heading 2'], ['h3', 'Heading 3'], ['olist', 'Numbered list'],
                 ['quote', 'Quote'], ['code', 'Code block'], ['table', 'Table'], ['img', 'Image']]) {
@@ -414,7 +419,6 @@
         function togglePreview(show) {
             preview.hidden = !show;
             previewButton.setAttribute('aria-expanded', String(show));
-            previewButton.textContent = show ? 'Hide preview' : 'Preview';
             if (show) updatePreview();
         }
 
@@ -425,13 +429,15 @@
 
         if (!isComment) {
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
-            help.textContent = 'Formatting help';
+            help.textContent = 'Help';
+            help.title = 'Formatting help';
+            help.setAttribute('aria-label', 'Formatting help');
             toolbar.append(help);
             // Steam gives the description a single cell in its form grid.
             const editor = document.createElement('div');
             editor.className = 'swe-description';
             field.before(editor);
-            editor.append(toolbar, field, status, preview);
+            editor.append(toolbar, preview, field, status);
         } else {
             field.before(toolbar);
             field.after(status, preview);
@@ -455,18 +461,26 @@
         .swe-description { min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
         .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0; }
-        .swe-toolbar button, .swe-toolbar select, .swe-dialog button {
-            background: #294155; color: #e4eef6; border: 1px solid #536a7d;
-            border-radius: 3px; padding: 4px 8px; min-height: 28px; font: inherit; cursor: pointer;
+        .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+        .swe-toolbar > :is(button, select, a), .swe-dialog button {
+            box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+            background: #101923; color: #c6d4df; border: 0; border-radius: 2px;
+            padding: 0 6px; min-width: 28px; min-height: 30px; font: inherit; font-size: 13px;
+            line-height: 1; cursor: pointer; text-decoration: none;
         }
-        .swe-toolbar button:hover, .swe-toolbar select:hover, .swe-dialog button:hover,
-        .swe-toolbar button[aria-expanded=true] { background: #41647f; }
+        .swe-toolbar > select { max-width: 65px; padding-inline: 5px; color-scheme: dark; }
+        .swe-toolbar > :is(a, button[aria-controls]) { color: #9bd6fb; }
+        .swe-toolbar > :is(button, select, a):hover, .swe-dialog button:hover,
+        .swe-toolbar button[aria-expanded=true] { background: #294155; color: #fff; }
+        @media (pointer: coarse) {
+            .swe-toolbar > :is(button, select, a) { min-width: 44px; min-height: 44px; }
+        }
         .swe-toolbar :focus-visible, .swe-preview :focus-visible, .swe-dialog :focus-visible {
             outline: 2px solid #66c0f4; outline-offset: 2px;
         }
-        .swe-toolbar a, .swe-preview a { color: #9bd6fb; }
-        .swe-toolbar .swe-b { font-weight: bold; }
+        .swe-preview a { color: #9bd6fb; }
+        .swe-toolbar > :is(.swe-b, .swe-i, .swe-u) { font-family: Georgia, serif; font-size: 17px; }
+        .swe-toolbar .swe-b, .swe-toolbar .swe-h1 { font-weight: bold; }
         .swe-toolbar .swe-i { font-style: italic; }
         .swe-toolbar .swe-u { text-decoration: underline; }
         .swe-toolbar .swe-strike { text-decoration: line-through; }
@@ -475,7 +489,7 @@
             margin: 6px 0; padding: 9px 12px; background: #182331; border: 1px solid #536a7d;
             border-radius: 3px; color: #e4eef6; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5;
         }
-        .swe-description > .swe-preview { max-height: 60vh; overflow: auto; }
+        .swe-description > .swe-preview { max-height: 42vh; overflow: auto; }
         .swe-preview :is(h1, h2, h3) { color: #9bd6fb; margin: 4px 0; font-weight: 600; }
         .swe-preview h1 { font-size: 1.4em; }
         .swe-preview h2 { font-size: 1.25em; }
@@ -509,7 +523,7 @@
     if (nativeToolbar) attach(announcement, 'announcement', nativeToolbar);
 
     document.querySelectorAll(commentFields).forEach(field => attach(field, 'comment'));
-    if (/\/(?:sharedfiles|workshop)\/filedetails\/?$/.test(location.pathname)) {
+    if (/^\/(?:(?:sharedfiles|workshop)\/filedetails\/?$|(?:id|profiles)\/)/.test(location.pathname)) {
         new MutationObserver(records => {
             for (const record of records) {
                 for (const node of record.addedNodes) {
