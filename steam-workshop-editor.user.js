@@ -1,7 +1,10 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.0.0
+// @version      1.0.1
+// @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
+// @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
+// @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @description  BBCode tools and preview for Workshop editors, with improved group announcement controls.
 // @match        https://steamcommunity.com/sharedfiles/itemedittext*
 // @match        https://steamcommunity.com/workshop/itemedittext*

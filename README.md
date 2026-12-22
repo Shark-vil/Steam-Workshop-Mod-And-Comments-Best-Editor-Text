@@ -1,2 +1,19 @@
-# Steam-Workshop-Mod-And-Comments-Best-Editor-Text
+# Steam Workshop Editor Tools
+
+A userscript that adds BBCode formatting and a live preview to Steam Workshop descriptions and comments. It also improves selection handling, list creation, and link insertion in the existing Steam group announcement toolbar.
+
+## Install
+
+1. Install Tampermonkey or Violentmonkey in your browser.
+2. Open [steam-workshop-editor.user.js](https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js) and confirm the installation.
+3. Reload Steam Community and open a supported editor.
+
+Use **Ctrl/Cmd+B**, **I**, **U**, or **K** for bold, italic, underline, or links. Workshop comments offer a smaller set of formatting options.
+
+## Versions
+
+The userscript manager checks GitHub for updates using the script's `@version` field. [Git tags](https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/tags) mark published versions.
+
+- **1.0.1** — Added GitHub update metadata and installation instructions.
+- **1.0.0** — Initial userscript.
 
