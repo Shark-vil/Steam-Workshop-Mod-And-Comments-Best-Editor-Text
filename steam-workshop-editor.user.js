@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.9.2
+// @version      1.9.3
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -892,10 +892,13 @@
                     }
                 });
             }
-            const hide = () => popup.hidePopover();
+            function hideOnScroll(event) {
+                // The selection mirror and synced preview scroll independently of the field.
+                if (event.target.contains(field)) popup.hidePopover();
+            }
             popup.addEventListener('toggle', event => {
-                if (event.newState === 'open') document.addEventListener('scroll', hide, { capture: true, once: true });
-                else document.removeEventListener('scroll', hide, true);
+                if (event.newState === 'open') document.addEventListener('scroll', hideOnScroll, true);
+                else document.removeEventListener('scroll', hideOnScroll, true);
             });
         }
 
