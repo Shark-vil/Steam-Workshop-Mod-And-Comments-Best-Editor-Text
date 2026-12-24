@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.9.0
+// @version      1.9.1
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -599,7 +599,7 @@
             function addRow(cells) {
                 const row = body.insertRow();
                 const remove = button('×', 'Remove row', () => {
-                    const index = row.rowIndex - 1;
+                    const index = row.sectionRowIndex;
                     row.remove();
                     refreshGrid();
                     body.rows[Math.min(index, body.rows.length - 1)].querySelector('textarea').focus();
@@ -611,12 +611,13 @@
 
             function refreshGrid() {
                 const width = Math.max(...Array.from(body.rows, row => row.cells.length - 1));
-                for (const [index, row] of Array.from(body.rows).entries()) {
+                for (const row of body.rows) {
+                    const index = row.sectionRowIndex;
                     row.classList.toggle('swe-grid-header', index === 0 && headers.checked);
                     row.cells[row.cells.length - 1].colSpan = width - row.cells.length + 2;
-                    for (const [column, input] of Array.from(row.querySelectorAll('textarea')).entries()) {
+                    row.querySelectorAll('textarea').forEach((input, column) => {
                         input.setAttribute('aria-label', `Row ${index + 1}, column ${column + 1}`);
-                    }
+                    });
                     const remove = row.querySelector('button');
                     remove.setAttribute('aria-label', `Remove row ${index + 1}`);
                     remove.disabled = body.rows.length === 1;
@@ -976,7 +977,7 @@
         const settings = menu('⚙', 'Editor settings', false);
         settings.options.classList.add('swe-settings');
         toolbar.append(settings.group);
-        const auto = setting('Auto-select formatted blocks', 'swe-auto-select-blocks', false);
+        const auto = setting('Auto-select formatted blocks', 'swe-auto-select-blocks');
         const autoCheckbox = auto.firstElementChild;
         autoCheckbox.className = 'swe-auto-select';
         autoCheckbox.addEventListener('change', () => {

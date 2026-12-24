@@ -35,6 +35,6 @@ Hover over **☷** or **H** to open lists or headings where available. The **⋯
 
 Use **▦ Table** in the Workshop description editor to insert a table or edit the table under the cursor. Add or remove rows and columns, choose whether the first row is a header, and use the toolbar to format the active cell. **❝ Quote** in Workshop descriptions and discussions opens a dialog with an optional author.
 
-Open **⚙ Editor settings** in any supported editor to enable **Auto-select formatted blocks**. Hover over BBCode to highlight the innermost block and click to select it with its tags. This setting is off by default and is saved in your browser.
+**Auto-select formatted blocks** is on by default in every supported editor. Hover over BBCode to highlight the innermost block and click to select it with its tags. You can turn it off in **⚙ Editor settings**. Your choice is saved in your browser.
 
 In the Workshop description editor, select text to open the floating toolbar. **Sync scroll** and **Floating toolbar** are also available in **⚙ Editor settings**, including when the preview is closed.
