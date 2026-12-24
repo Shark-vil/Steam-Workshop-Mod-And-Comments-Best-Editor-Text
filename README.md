@@ -31,4 +31,6 @@ Install Tampermonkey for your browser using the links below. You can also use Vi
 
 Use **Ctrl/Cmd+B**, **I**, **U**, or **K** for bold, italic, underline, or links. Comment editors offer a smaller set of formatting options.
 
-Hover over **☷**, **H**, or **⋯** to open lists, headings, or additional actions on the formatting toolbar. You can also tap the buttons or activate them with the keyboard. Select text in a Workshop description to open the floating toolbar with the same groups.
+Hover over **☷** or **H** to open lists or headings where available. The **⋯** menu holds additional actions in comment and discussion editors and in the floating toolbar. You can also tap the buttons or activate them with the keyboard.
+
+In the Workshop description editor, formatting buttons are on one row, with dropdowns for lists and headings. Select text to open the floating toolbar. Open **⚙ Editor settings** to enable or disable **Sync scroll** and **Floating toolbar**. Both settings are available with the preview closed and are saved in your browser.

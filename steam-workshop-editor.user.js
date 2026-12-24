@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.7.1
+// @version      1.8.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -350,14 +350,15 @@
             return control;
         }
 
-        function dropdown(label, title, entries, onAction) {
+        function menu(label, title, hover) {
             const group = document.createElement('div');
             group.className = 'swe-dropdown';
             const options = document.createElement('div');
             options.className = 'swe-options';
             options.hidden = true;
             const trigger = button(label, title, event => {
-                show(event.pointerType === 'mouse' || options.hidden);
+                if (!hover) trigger.focus({ preventScroll: true });
+                show((hover && event.pointerType === 'mouse') || options.hidden);
             });
             function show(open) {
                 options.hidden = !open;
@@ -365,24 +366,24 @@
                 if (open) {
                     const left = group.getBoundingClientRect().left;
                     const right = document.documentElement.clientWidth - options.offsetWidth - 4;
-                    options.style.left = `${Math.max(4, Math.min(left, right)) - left}px`;
+                    const { left: anchorLeft, top } = options.offsetParent.getBoundingClientRect();
+                    options.style.left = `${Math.max(4, Math.min(left, right)) - anchorLeft}px`;
+                    if (options.offsetParent !== group) {
+                        options.style.top = `${trigger.getBoundingClientRect().bottom - top}px`;
+                    }
                 }
             }
             show(false);
             group.addEventListener('swe-close', () => show(false));
-            for (const entry of entries) {
-                options.append(formatButton(entry, entry[1], () => {
-                    show(false);
-                    onAction(entry[0]);
-                }));
-            }
             group.append(trigger, options);
-            group.addEventListener('pointerenter', event => {
-                if (event.pointerType === 'mouse') show(true);
-            });
-            group.addEventListener('pointerleave', () => {
-                if (!group.contains(document.activeElement)) show(false);
-            });
+            if (hover) {
+                group.addEventListener('pointerenter', event => {
+                    if (event.pointerType === 'mouse') show(true);
+                });
+                group.addEventListener('pointerleave', () => {
+                    if (!group.contains(document.activeElement)) show(false);
+                });
+            }
             group.addEventListener('focusout', event => {
                 if (!group.contains(event.relatedTarget)) show(false);
             });
@@ -396,20 +397,32 @@
                     event.stopPropagation();
                 }
             });
+            return { group, options, close: () => show(false) };
+        }
+
+        function dropdown(label, title, entries, apply) {
+            const { group, options, close } = menu(label, title, true);
+            for (const entry of entries) {
+                options.append(formatButton(entry, entry[1], () => {
+                    close();
+                    apply(entry[0]);
+                }));
+            }
             return group;
         }
 
-        function addFormattingButtons(toolbar, apply) {
+        function addFormattingButtons(toolbar, apply, inlineMore = false) {
             for (const entry of commonTools) {
                 toolbar.append(formatButton(entry, entry[1], () => apply(entry[0])));
             }
             if (!isComment) {
                 toolbar.append(dropdown('☷', 'Lists', lists, apply), dropdown('H', 'Headings', headings, apply));
             }
-            toolbar.append(dropdown('⋯', 'More formatting options', moreTools, apply));
+            if (inlineMore) toolbar.append(...moreTools.map(entry => formatButton(entry, entry[1], () => apply(entry[0]))));
+            else toolbar.append(dropdown('⋯', 'More formatting options', moreTools, apply));
         }
 
-        function addSelectionToolbar() {
+        function addSelectionToolbar(enabled) {
             if (!HTMLElement.prototype.showPopover) return;
             const popup = document.createElement('div');
             popup.className = 'swe-toolbar swe-selection';
@@ -429,9 +442,12 @@
                 }
             });
             field.after(popup);
+            enabled.addEventListener('change', () => {
+                if (!enabled.checked) popup.hidePopover();
+            });
 
             function show(x, y) {
-                if (document.activeElement !== field || field.selectionStart === field.selectionEnd
+                if (!enabled.checked || document.activeElement !== field || field.selectionStart === field.selectionEnd
                     || field.matches(':disabled, [readonly]')) {
                     popup.hidePopover();
                     return;
@@ -493,7 +509,7 @@
         toolbar.className = 'swe-toolbar';
         toolbar.setAttribute('role', 'group');
         toolbar.setAttribute('aria-label', 'Text formatting');
-        addFormattingButtons(toolbar, run);
+        addFormattingButtons(toolbar, run, isDescription);
 
         const preview = document.createElement('div');
         preview.id = `swe-preview-${++previewCount}`;
@@ -504,7 +520,6 @@
         preview.hidden = true;
         let rendered;
         let syncCheckbox;
-        let syncLabel;
         const synchronizedScroll = new WeakMap();
 
         function syncScroll(source, target) {
@@ -528,7 +543,6 @@
 
         function togglePreview(show) {
             preview.hidden = !show;
-            if (syncLabel) syncLabel.hidden = !show;
             previewButton.setAttribute('aria-expanded', String(show));
             if (show) updatePreview();
         }
@@ -539,37 +553,50 @@
         toolbar.append(previewButton);
 
         if (isDescription) {
-            const syncScrollKey = 'swe-description-sync-scroll';
-            syncLabel = document.createElement('label');
-            syncLabel.className = 'swe-sync-scroll';
-            syncLabel.hidden = true;
-            syncCheckbox = document.createElement('input');
-            syncCheckbox.type = 'checkbox';
-            syncCheckbox.checked = true;
-            try {
-                syncCheckbox.checked = localStorage.getItem(syncScrollKey) !== 'false';
-            } catch {
-                // Keep the option available when browser storage is blocked.
-            }
-            syncCheckbox.addEventListener('change', () => {
-                syncScroll(field, preview);
+            function setting(text, key) {
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.checked = true;
                 try {
-                    localStorage.setItem(syncScrollKey, String(syncCheckbox.checked));
+                    input.checked = localStorage.getItem(key) !== 'false';
                 } catch {
-                    // The checkbox still controls the current page.
+                    // Keep the option available when browser storage is blocked.
                 }
-            });
-            syncLabel.append(syncCheckbox, 'Sync scroll');
+                input.addEventListener('change', () => {
+                    try {
+                        localStorage.setItem(key, String(input.checked));
+                    } catch {
+                        // The checkbox still controls the current page.
+                    }
+                });
+                label.append(input, text);
+                return label;
+            }
+
+            const settings = menu('⚙', 'Editor settings', false);
+            settings.options.classList.add('swe-settings');
+            const sync = setting('Sync scroll', 'swe-description-sync-scroll');
+            const floating = setting('Floating toolbar', 'swe-description-floating-toolbar');
+            syncCheckbox = sync.firstElementChild;
+            syncCheckbox.addEventListener('change', () => syncScroll(field, preview));
+            settings.options.append(sync, floating);
             const help = makeLink('https://steamcommunity.com/comment/Recommendation/formattinghelp');
             help.textContent = '?';
             help.title = 'Formatting help';
             help.setAttribute('aria-label', 'Formatting help');
-            toolbar.append(help, syncLabel);
+            toolbar.append(help, settings.group);
+            toolbar.addEventListener('scroll', () => {
+                for (const group of toolbar.querySelectorAll('.swe-dropdown')) {
+                    group.dispatchEvent(new Event('swe-close'));
+                }
+            });
             // Steam gives the description a single cell in its form grid.
             const editor = document.createElement('div');
             editor.className = 'swe-description';
             field.before(editor);
             editor.append(toolbar, field, status, preview);
+            addSelectionToolbar(floating.firstElementChild);
             for (const [source, target] of [[field, preview], [preview, field]]) {
                 source.addEventListener('scroll', () => {
                     if (source.scrollTop !== synchronizedScroll.get(source)) syncScroll(source, target);
@@ -579,8 +606,6 @@
             field.before(toolbar);
             field.after(status, preview);
         }
-        if (isDescription) addSelectionToolbar();
-
         field.addEventListener('input', () => {
             status.textContent = '';
             updatePreview();
@@ -596,13 +621,18 @@
 
     const style = document.createElement('style');
     style.textContent = `
-        .swe-description { min-width: 0; }
+        .swe-description { position: relative; min-width: 0; }
         .swe-description > textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; }
-        .swe-description > .swe-toolbar { margin-top: 0; }
-        .swe-sync-scroll:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px;
+        .swe-description > .swe-toolbar { flex-wrap: nowrap; overflow-x: auto; margin-top: 0; }
+        .swe-description > .swe-toolbar > * { flex-shrink: 0; }
+        /* Anchor the menus outside the toolbar's horizontal scroll area. */
+        .swe-description > .swe-toolbar > .swe-dropdown { position: static; }
+        .swe-description > .swe-toolbar :focus-visible { outline-offset: -2px; }
+        .swe-options.swe-settings:not([hidden]) { flex-direction: column; }
+        .swe-settings > label { display: flex; align-items: center; gap: 6px; padding: 0 8px;
             min-height: 30px; border-radius: 2px; background: #101923; color: #c6d4df; font-size: 13px; cursor: pointer; }
-        .swe-sync-scroll:hover, .swe-sync-scroll:has(input:checked) { background: #294155; color: #fff; }
-        .swe-sync-scroll > input { margin: 0; accent-color: #9bd6fb; cursor: pointer; }
+        .swe-settings > label:hover, .swe-settings > label:has(input:checked) { background: #294155; color: #fff; }
+        .swe-settings input { margin: 0; accent-color: #9bd6fb; cursor: pointer; }
         .swe-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0 6px; }
         .swe-toolbar button, .swe-toolbar > a, .swe-dialog button {
             box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
@@ -616,7 +646,7 @@
             box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px);
             border: 1px solid #536a7d; border-radius: 3px; background: #182331; }
         /* Keep the space between the trigger and the second row in the menu's hover area. */
-        .swe-options::before { content: ''; position: absolute; inset-inline: -1px; bottom: 100%; height: 6px; }
+        .swe-options:not(.swe-settings)::before { content: ''; position: absolute; inset-inline: -1px; bottom: 100%; height: 6px; }
         .swe-selection:not(:popover-open) { display: none; }
         .swe-selection:popover-open { position: fixed; inset: auto; margin: 0; padding: 4px;
             max-width: calc(100vw - 8px); box-sizing: border-box; border: 1px solid #536a7d;
