@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.9.1
+// @version      1.9.2
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -565,9 +565,9 @@
                 </div>
                 <div class="swe-toolbar swe-cell-tools" role="group" aria-label="Format table cell"></div>
                 <div class="swe-grid"><table aria-label="Table cells"><thead><tr></tr></thead><tbody></tbody></table></div>
-                <div class="swe-toolbar">
-                    <button type="button" data-add-row>Add row</button>
-                    <button type="button" data-add-column>Add column</button>
+                <div class="swe-toolbar swe-grid-actions">
+                    <button type="button" data-add-row>+ Add row</button>
+                    <button type="button" data-add-column>+ Add column</button>
                 </div>`, existing);
             dialog.classList.add('swe-table-dialog');
             const { headers } = form.elements;
@@ -604,13 +604,14 @@
                     refreshGrid();
                     body.rows[Math.min(index, body.rows.length - 1)].querySelector('textarea').focus();
                 });
-                row.insertCell().append(remove);
+                row.insertCell().append(document.createElement('span'), remove);
                 for (const cell of cells) addCell(row, cell.text, cell.tag);
                 return row.querySelector('textarea');
             }
 
             function refreshGrid() {
                 const width = Math.max(...Array.from(body.rows, row => row.cells.length - 1));
+                body.parentElement.style.minWidth = `${width * 128 + 64}px`;
                 for (const row of body.rows) {
                     const index = row.sectionRowIndex;
                     row.classList.toggle('swe-grid-header', index === 0 && headers.checked);
@@ -619,7 +620,9 @@
                         input.setAttribute('aria-label', `Row ${index + 1}, column ${column + 1}`);
                     });
                     const remove = row.querySelector('button');
-                    remove.setAttribute('aria-label', `Remove row ${index + 1}`);
+                    remove.previousElementSibling.textContent = index + 1;
+                    remove.title = `Remove row ${index + 1}`;
+                    remove.setAttribute('aria-label', remove.title);
                     remove.disabled = body.rows.length === 1;
                 }
                 columnControls.replaceChildren();
@@ -636,7 +639,7 @@
                         body.rows[0].cells[Math.min(column, body.rows[0].cells.length - 2)].firstElementChild.focus();
                     });
                     remove.disabled = width === 1;
-                    heading.append(String(column + 1), ' ', remove);
+                    heading.append(`Column ${column + 1}`, remove);
                     columnControls.append(heading);
                 }
                 const rowActions = document.createElement('th');
@@ -1116,14 +1119,34 @@
         .swe-dialog textarea { resize: vertical; font: inherit; }
         .swe-dialog footer { display: flex; justify-content: flex-end; gap: 6px; }
         .swe-table-dialog { width: min(760px, 94vw); }
-        .swe-table-options { display: flex; flex-wrap: wrap; gap: 0 12px; }
-        .swe-grid { max-height: 45vh; overflow: auto; padding: 3px; }
-        .swe-grid table { width: 100%; }
-        .swe-grid th { text-align: left; }
-        .swe-grid td:last-child { text-align: right; }
-        .swe-grid textarea { min-width: 120px; margin-top: 0; }
-        .swe-grid-header textarea { font-weight: bold; }
-        .swe-grid button:disabled { opacity: .45; cursor: default; }
+        .swe-table-dialog h2 { text-align: left; margin-bottom: 4px; }
+        .swe-table-options { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 13px; }
+        .swe-table-options input { vertical-align: middle; accent-color: #66c0f4; }
+        .swe-cell-tools { margin: 4px 0 8px; }
+        .swe-grid { max-height: 45vh; overflow: auto; border: 1px solid #405467; border-radius: 4px;
+            scroll-padding: 36px 64px 0 0; }
+        .swe-grid table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; }
+        .swe-grid :is(th, td) { padding: 0; vertical-align: middle; }
+        .swe-grid th, .swe-grid td:last-child { position: sticky; background: #223346; color: #b9d3e8;
+            font-size: 12px; font-weight: normal; text-align: center; }
+        .swe-grid th { top: 0; z-index: 1; height: 34px; }
+        .swe-grid th:not(:last-child) { text-align: left; padding-left: 10px; line-height: 26px; }
+        .swe-grid th:last-child { width: 64px; right: 0; z-index: 2; }
+        .swe-grid td:last-child { right: 0; }
+        .swe-grid td:not(:last-child) { background: #101923; border-right: 1px solid #405467; border-top: 1px solid #405467; }
+        .swe-table-dialog .swe-grid textarea { height: auto; min-height: 0 !important; width: 100%;
+            margin: 0; padding: 8px 10px; border: 0; border-radius: 0; font-size: 14px; line-height: 1.4;
+            background: transparent; outline-offset: -2px; }
+        .swe-grid .swe-grid-header td:not(:last-child) { background: #192c3e; }
+        .swe-grid .swe-grid-header textarea { font-weight: bold; color: #c4e6ff; }
+        .swe-grid button { min-height: 26px; background: transparent; margin-left: 4px; font-size: 16px; vertical-align: middle; }
+        .swe-grid th button { float: right; margin-right: 4px; }
+        .swe-grid button:enabled:hover { background: #67373c; color: #fff; }
+        .swe-grid button:disabled { opacity: .35; cursor: default; }
+        .swe-grid-actions { margin-top: 8px; gap: 6px; }
+        .swe-table-dialog footer button, .swe-grid-actions button { padding-inline: 12px; }
+        .swe-table-dialog footer button[type=submit] { background: #176aa3; color: white; }
+        .swe-table-dialog footer button[type=submit]:hover { background: #2086c8; }
     `;
     document.addEventListener('pointerdown', event => {
         for (const options of document.querySelectorAll('.swe-options:not([hidden])')) {
