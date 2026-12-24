@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Workshop Editor Tools
 // @namespace    steam-workshop-editor-tools
-// @version      1.8.0
+// @version      1.9.0
 // @homepageURL  https://github.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text
 // @updateURL    https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shark-vil/Steam-Workshop-Mod-And-Comments-Best-Editor-Text/master/steam-workshop-editor.user.js
@@ -17,7 +17,7 @@
 (() => {
     'use strict';
 
-    const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'details', url: 'a' };
+    const inline = { b: 'strong', i: 'em', u: 'u', strike: 's', spoiler: 'span', url: 'a' };
     const blocks = { h1: 'h1', h2: 'h2', h3: 'h3', list: 'ul', olist: 'ol', quote: 'blockquote',
         table: 'table', tr: 'tr', th: 'th', td: 'td' };
     const newTopicField = '.forum_newtopic_area form textarea.forumtopic_reply_textarea[name="text"]';
@@ -28,8 +28,8 @@
         newTopicField,
     ].join(', ');
     const attached = new WeakSet();
+    const bbcodeTokens = /\[(noparse|code|img|url)\]([\s\S]*?)\[\/\1\]|\[(\/?)(\*|[a-z][a-z0-9]*)(?:[= ]([^\]\n]*))?\]/gi;
     let previewCount = 0;
-    let linkDialog;
 
     function webURL(value) {
         const text = value.trim();
@@ -73,11 +73,10 @@
         const isComment = kind === 'comment';
         const tags = isComment ? inline : { ...inline, ...blocks };
         // shortcut: Steam widgets are shown as links, add a renderer if a public preview API becomes available.
-        const tokens = /\[(noparse|code|img|url)\]([\s\S]*?)\[\/\1\]|\[(\/?)(\*|[a-z][a-z0-9]*)(?:[= ]([^\]\n]*))?\]/gi;
         let end = 0;
         let afterBlock = false;
 
-        for (const match of value.matchAll(tokens)) {
+        for (const match of value.matchAll(bbcodeTokens)) {
             const [token, rawTag, rawText, closing, name, argument] = match;
             const tag = (rawTag || name).toLowerCase();
             const { node, tag: parent } = stack.at(-1);
@@ -153,21 +152,24 @@
             }
 
             const element = url ? makeLink(url) : document.createElement(tags[tag]);
+            let content = element;
             if (tag === 'spoiler') {
                 element.className = 'swe-spoiler';
-                const summary = document.createElement('summary');
-                summary.textContent = 'Spoiler';
-                element.append(summary);
+                element.tabIndex = 0;
+                element.setAttribute('role', 'group');
+                element.setAttribute('aria-label', 'Spoiler');
+                content = document.createElement('span');
+                element.append(content);
             }
             if (tag === 'quote' && argument) {
                 const author = document.createElement('cite');
-                author.textContent = `Originally posted by ${argument}`;
+                author.textContent = `Originally posted by ${argument}:`;
                 element.append(author);
             }
             if (tag === 'table' && /(?:^|\s)noborder=1(?:\s|$)/i.test(argument ?? '')) element.classList.add('swe-borderless');
             if (tag === 'table' && /(?:^|\s)equalcells=1(?:\s|$)/i.test(argument ?? '')) element.classList.add('swe-equal-cells');
             node.append(element);
-            stack.push({ tag, node: element });
+            stack.push({ tag, node: content });
         }
 
         const tail = value.slice(end);
@@ -178,6 +180,183 @@
     function selection(field) {
         const { selectionStart: start, selectionEnd: end, selectionDirection: direction, value } = field;
         return { start, end, direction, text: value.slice(start, end) };
+    }
+
+    function formatBlocks(value, kind) {
+        const found = [];
+        const stack = [];
+        for (const match of value.matchAll(bbcodeTokens)) {
+            const [token, rawTag, rawText, closing, name, argument] = match;
+            const tag = (rawTag || name).toLowerCase();
+            const start = match.index;
+            const end = start + token.length;
+            const parent = stack.at(-1);
+            if (rawTag) {
+                if ((tag === 'img' && (kind !== 'description' || !webURL(rawText)))
+                    || (tag === 'code' && kind === 'comment')
+                    || (tag === 'url' && (!webURL(rawText) || stack.some(block => block.tag === 'url')))) continue;
+                found.push({ tag, start, end, from: start + tag.length + 2, to: end - tag.length - 3, parent });
+            } else if (tag === 'hr' && !closing && argument === undefined) {
+                const ruleEnd = value.slice(end, end + 5).toLowerCase() === '[/hr]' ? end + 5 : end;
+                found.push({ tag, start, end: ruleEnd, from: end, to: end, parent });
+            } else if (closing) {
+                const index = stack.findLastIndex(block => block.tag === tag);
+                if (index < 0) continue;
+                const block = stack[index];
+                stack.length = index;
+                Object.assign(block, { to: start, end });
+                found.push(block);
+            } else if (tag === '*' && kind !== 'comment') {
+                const list = stack.findLastIndex(block => block.tag === 'list' || block.tag === 'olist');
+                if (list >= 0) {
+                    stack.length = list + 1;
+                    stack.push({ tag });
+                }
+            } else if (Object.hasOwn(inline, tag) || (kind !== 'comment' && Object.hasOwn(blocks, tag))) {
+                if ((['table', 'tr', 'th', 'td'].includes(tag) && kind !== 'description')
+                    || (tag === 'tr' && parent?.tag !== 'table')
+                    || (['th', 'td'].includes(tag) && parent?.tag !== 'tr')
+                    || (tag === 'url' && (!argument || !webURL(argument) || stack.some(block => block.tag === 'url')))) continue;
+                stack.push({ tag, start, from: end, argument, parent });
+            }
+        }
+        return found;
+    }
+
+    function blockAt(found, start, end, tag) {
+        return found.find(block => (tag ? block.tag === tag : !['tr', 'th', 'td'].includes(block.tag))
+            && block.start <= start && start < block.end && end <= block.end);
+    }
+
+    function tableRows(value, found, table) {
+        function children(parent, tags) {
+            const result = found.filter(block => block.parent === parent && tags.includes(block.tag));
+            let end = parent.from;
+            for (const block of result) {
+                if (value.slice(end, block.start).trim()) return null;
+                end = block.end;
+            }
+            return result.length && !value.slice(end, parent.to).trim() ? result : null;
+        }
+        const rows = children(table, ['tr'])?.map(row => children(row, ['th', 'td']));
+        return rows?.every(Boolean) ? rows : null;
+    }
+
+    function addBlockSelection(field, kind, enabled) {
+        const overlay = document.createElement('div');
+        overlay.className = 'swe-block-overlay';
+        overlay.setAttribute('aria-hidden', 'true');
+        const mirror = document.createElement('div');
+        mirror.className = 'swe-block-mirror';
+        const source = document.createTextNode('');
+        mirror.append(source);
+        const paint = document.createElement('div');
+        overlay.append(mirror, paint);
+        const range = document.createRange();
+        let value;
+        let blocks;
+        let pressed;
+        let listening;
+        let highlighted;
+
+        function clear() {
+            overlay.remove();
+            listening?.abort();
+            listening = null;
+            highlighted = null;
+            paint.replaceChildren();
+        }
+
+        function atPointer({ clientX, clientY }) {
+            if (!enabled.checked || field.matches(':disabled, [readonly]')) return null;
+            if (value !== field.value) {
+                value = field.value;
+                blocks = formatBlocks(value, kind);
+                source.data = `${value}\u200b`;
+            }
+            if (!blocks.length) return null;
+            const box = field.getBoundingClientRect();
+            Object.assign(overlay.style, {
+                left: `${box.left + field.clientLeft}px`,
+                top: `${box.top + field.clientTop}px`,
+                width: `${field.clientWidth}px`,
+                height: `${field.clientHeight}px`,
+            });
+            if (!overlay.isConnected) {
+                const css = getComputedStyle(field);
+                for (const property of ['padding', 'font', 'lineHeight', 'letterSpacing', 'wordSpacing',
+                    'textIndent', 'textTransform', 'textAlign', 'direction', 'tabSize',
+                    'whiteSpace', 'overflowWrap', 'wordBreak', 'textOrientation', 'writingMode']) {
+                    mirror.style[property] = css[property];
+                }
+                field.after(overlay);
+                listening = new AbortController();
+                const options = { capture: true, signal: listening.signal };
+                window.addEventListener('scroll', event => {
+                    if (event.target !== mirror) clear();
+                }, options);
+                window.addEventListener('resize', clear, options);
+            }
+            mirror.scrollTop = field.scrollTop;
+            mirror.scrollLeft = field.scrollLeft;
+            mirror.style.pointerEvents = 'auto';
+            const caret = document.caretPositionFromPoint?.(clientX, clientY);
+            const fallback = caret ? null : document.caretRangeFromPoint?.(clientX, clientY);
+            mirror.style.pointerEvents = '';
+            if ((caret?.offsetNode ?? fallback?.startContainer) !== source) return null;
+            const offset = caret?.offset ?? fallback.startOffset;
+            for (const position of [offset, offset - 1]) {
+                if (position < 0 || position >= value.length) continue;
+                range.setStart(source, position);
+                range.setEnd(source, position + 1);
+                if (Array.from(range.getClientRects()).some(rect => clientX >= rect.left && clientX < rect.right
+                    && clientY >= rect.top && clientY < rect.bottom)) return blockAt(blocks, position, position);
+            }
+            return null;
+        }
+
+        field.addEventListener('pointermove', event => {
+            if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) pressed = null;
+            const block = event.buttons || event.pointerType === 'touch' ? null : atPointer(event);
+            if (block === highlighted) return;
+            highlighted = block;
+            if (!block) {
+                paint.replaceChildren();
+                return;
+            }
+            range.setStart(source, block.start);
+            range.setEnd(source, block.end);
+            const box = overlay.getBoundingClientRect();
+            paint.replaceChildren(...Array.from(range.getClientRects(), rect => {
+                const highlight = document.createElement('span');
+                Object.assign(highlight.style, {
+                    left: `${rect.left - box.left}px`, top: `${rect.top - box.top}px`,
+                    width: `${rect.width}px`, height: `${rect.height}px`,
+                });
+                return highlight;
+            }));
+        });
+        field.addEventListener('pointerdown', event => {
+            pressed = enabled.checked && event.button === 0 && event.pointerType !== 'touch'
+                && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+                ? { x: event.clientX, y: event.clientY } : null;
+            clear();
+        });
+        field.addEventListener('click', event => {
+            const block = pressed && event.detail === 1 && field.selectionStart === field.selectionEnd
+                ? atPointer(event) : null;
+            pressed = null;
+            clear();
+            if (block) field.setSelectionRange(block.start, block.end);
+        });
+        for (const event of ['pointerleave', 'pointercancel']) {
+            field.addEventListener(event, () => {
+                pressed = null;
+                clear();
+            });
+        }
+        field.addEventListener('input', clear);
+        enabled.addEventListener('input', clear);
     }
 
     function attach(field, kind) {
@@ -191,96 +370,132 @@
         status.className = 'swe-status';
         status.setAttribute('role', 'status');
 
-        function edit(range, replacement, selectFrom, selectTo = selectFrom) {
-            if (field.matches(':disabled, [readonly]')) return false;
-            const length = field.value.length - (range.end - range.start) + replacement.length;
-            if (field.maxLength >= 0 && length > field.maxLength && length > field.value.length) {
-                status.textContent = `This edit would exceed Steam’s ${field.maxLength}-character limit.`;
+        function lengthError(range, replacement, target) {
+            const length = target.value.length - (range.end - range.start) + replacement.length;
+            return target.maxLength >= 0 && length > target.maxLength && length > target.value.length
+                ? `This edit would exceed Steam’s ${target.maxLength}-character limit.` : '';
+        }
+
+        function edit(range, replacement, selectFrom, selectTo = selectFrom, target = field) {
+            if (target.matches(':disabled, [readonly]')) return false;
+            status.textContent = lengthError(range, replacement, target);
+            if (status.textContent) {
                 status.scrollIntoView({ block: 'nearest' });
                 return false;
             }
 
-            status.textContent = '';
-            const scroll = field.scrollTop;
-            field.focus({ preventScroll: true });
-            field.setSelectionRange(range.start, range.end);
+            const scroll = target.scrollTop;
+            target.focus({ preventScroll: true });
+            target.setSelectionRange(range.start, range.end);
             // insertText uses the textarea’s native undo history where supported.
             if (!document.execCommand(replacement ? 'insertText' : 'delete', false, replacement)) {
-                field.setRangeText(replacement, range.start, range.end);
-                field.dispatchEvent(new Event('input', { bubbles: true }));
+                target.setRangeText(replacement, range.start, range.end);
+                target.dispatchEvent(new Event('input', { bubbles: true }));
             }
-            field.setSelectionRange(range.start + selectFrom, range.start + selectTo, range.direction);
-            field.scrollTop = scroll;
-            if (!isDescription) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+            target.setSelectionRange(range.start + selectFrom, range.start + selectTo, range.direction);
+            target.scrollTop = scroll;
+            if (target === field && !isDescription) field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
             return true;
         }
 
-        function wrap(tag) {
-            const range = selection(field);
+        function wrap(tag, target) {
+            const range = selection(target);
             const open = `[${tag}]`;
             const close = `[/${tag}]`;
             const lower = range.text.toLowerCase();
             const isList = tag === 'list' || tag === 'olist';
             const stripItems = text => isList ? text.replace(/^\n|\n$/g, '').replace(/^[ \t]*\[\*\][ \t]?/gim, '') : text;
             let content;
-            if (lower.startsWith(open) && lower.endsWith(close) && lower.indexOf(close) === lower.length - close.length) {
+            if (lower.startsWith(open) && lower.endsWith(close)
+                && (lower.indexOf(close) === lower.length - close.length
+                    || blockAt(formatBlocks(range.text, kind), 0, range.text.length, tag))) {
                 content = stripItems(range.text.slice(open.length, -close.length));
             } else if (range.start >= open.length && !lower.includes(close)
-                && field.value.slice(range.start - open.length, range.start).toLowerCase() === open
-                && field.value.slice(range.end, range.end + close.length).toLowerCase() === close) {
+                && target.value.slice(range.start - open.length, range.start).toLowerCase() === open
+                && target.value.slice(range.end, range.end + close.length).toLowerCase() === close) {
                 content = stripItems(range.text);
                 range.start -= open.length;
                 range.end += close.length;
             }
             if (content !== undefined) {
-                edit(range, content, 0, content.length);
+                edit(range, content, 0, content.length, target);
                 return;
             }
 
             if (isList) {
-                const before = range.start && field.value[range.start - 1] !== '\n' ? '\n' : '';
-                const after = range.end < field.value.length && field.value[range.end] !== '\n' ? '\n' : '';
+                const before = range.start && target.value[range.start - 1] !== '\n' ? '\n' : '';
+                const after = range.end < target.value.length && target.value[range.end] !== '\n' ? '\n' : '';
                 const lines = range.text.split('\n').map(line => line.replace(/^\s*(?:\[\*\][ \t]*|[-*•]\s+|\d+[.)]\s+)/, ''));
                 const items = `\n${lines.map(line => `[*] ${line}`).join('\n')}\n`;
                 const replacement = `${before}${open}${items}${close}${after}`;
                 const caret = before.length + open.length + '\n[*] '.length;
                 edit(range, replacement, range.text ? before.length : caret,
-                    range.text ? replacement.length - after.length : caret);
+                    range.text ? replacement.length - after.length : caret, target);
                 return;
             }
 
-            edit(range, open + range.text + close, open.length, open.length + range.text.length);
+            edit(range, open + range.text + close, open.length, open.length + range.text.length, target);
         }
 
-        function insertLink(image = false) {
-            if (field.matches(':disabled, [readonly]')) return;
-            const range = selection(field);
-            if (!linkDialog) {
-                linkDialog = document.createElement('dialog');
-                linkDialog.className = 'swe-dialog';
-                linkDialog.setAttribute('aria-labelledby', 'swe-link-title');
-                linkDialog.innerHTML = `
-                    <form method="dialog">
-                        <h2 id="swe-link-title"></h2>
-                        <label>URL <input name="url" type="text" inputmode="url" required autofocus></label>
-                        <label>Link text <input name="label" type="text"></label>
-                        <div><button type="button">Cancel</button><button type="submit">Insert</button></div>
-                    </form>`;
-                document.body.append(linkDialog);
+        function editDialog(target, range, title, content, existing) {
+            const original = target.value;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'swe-dialog';
+            dialog.setAttribute('aria-label', title);
+            dialog.innerHTML = `<form method="dialog"><h2></h2>${content}
+                <p class="swe-status" role="status"></p>
+                <footer><button type="button" data-cancel>Cancel</button>
+                    <button type="submit"></button></footer></form>`;
+            const form = dialog.querySelector('form');
+            form.querySelector('h2').textContent = title;
+            form.querySelector('[type=submit]').textContent = existing ? 'Save' : 'Insert';
+            function cancel() {
+                dialog.close();
+                if (target.isConnected) target.focus({ preventScroll: true });
             }
+            form.querySelector('[data-cancel]').onclick = cancel;
+            dialog.addEventListener('cancel', event => {
+                event.preventDefault();
+                cancel();
+            });
+            dialog.addEventListener('close', () => dialog.remove(), { once: true });
+            const error = form.querySelector('.swe-status');
+            function apply(replacement, from = 0, to = replacement.length) {
+                error.textContent = target.value !== original || !target.isConnected || target.matches(':disabled, [readonly]')
+                    ? 'The editor changed while this dialog was open.' : lengthError(range, replacement, target);
+                if (error.textContent) return;
+                dialog.close();
+                edit(range, replacement, from, to, target);
+            }
+            function open() {
+                (target.closest('dialog') || document.body).append(dialog);
+                dialog.showModal();
+            }
+            return { form, dialog, error, open, apply };
+        }
 
-            const form = linkDialog.querySelector('form');
+        function removeFormatting(form, apply, text) {
+            const remove = button('Remove formatting', 'Remove formatting', () => apply(text));
+            form.querySelector('footer').prepend(remove);
+        }
+
+        function insertLink(target, image = false) {
+            const range = selection(target);
+            const found = formatBlocks(target.value, kind);
+            const existing = blockAt(found, range.start, range.end, image ? 'img' : 'url');
+            const original = existing && target.value.slice(existing.from, existing.to);
+            const { form, open, apply } = editDialog(target, existing || range,
+                image ? 'Insert image' : 'Insert link', `
+                    <label>URL <input name="url" type="text" inputmode="url" required autofocus></label>
+                    <label>Link text <input name="label" type="text"></label>`, existing);
             const urlInput = form.elements.url;
             const labelInput = form.elements.label;
             const selectedURL = webURL(range.text);
-            linkDialog.querySelector('h2').textContent = image ? 'Insert image' : 'Insert link';
-            urlInput.value = selectedURL ? range.text.trim() : '';
-            urlInput.setCustomValidity('');
+            urlInput.value = existing ? existing.argument || original.trim() : selectedURL ? range.text.trim() : '';
             urlInput.oninput = () => urlInput.setCustomValidity('');
-            labelInput.value = image || selectedURL ? '' : range.text;
+            labelInput.value = existing ? original : image || selectedURL ? '' : range.text;
             labelInput.parentElement.hidden = image;
-            form.querySelector('[type=button]').onclick = () => linkDialog.close();
-            linkDialog.onclose = () => field.focus({ preventScroll: true });
+            if (existing) removeFormatting(form, apply, original);
             form.onsubmit = event => {
                 event.preventDefault();
                 const url = webURL(urlInput.value);
@@ -291,13 +506,196 @@
                 }
                 const address = url.href.replace(/\[/g, '%5B').replace(/\]/g, '%5D');
                 const label = labelInput.value.trim() ? labelInput.value : address;
-                const open = `[url=${address}]`;
-                const replacement = image ? `[img]${address}[/img]` : `${open}${label}[/url]`;
-                linkDialog.close();
-                edit(range, replacement, image ? 0 : open.length, image ? replacement.length : open.length + label.length);
+                const tag = `[url=${address}]`;
+                if (image) apply(`[img]${address}[/img]`);
+                else apply(`${tag}${label}[/url]`, tag.length, tag.length + label.length);
             };
-            linkDialog.showModal();
+            open();
             urlInput.select();
+        }
+
+        function insertQuote(target) {
+            const range = selection(target);
+            const existing = blockAt(formatBlocks(target.value, kind), range.start, range.end, 'quote');
+            const original = existing ? target.value.slice(existing.from, existing.to) : range.text;
+            const { form, open, apply } = editDialog(target, existing || range, 'Quote', `
+                <label>Author (optional) <input name="author" type="text" autofocus></label>
+                <label>Quote <textarea name="quote" rows="4"></textarea></label>`, existing);
+            const { author, quote } = form.elements;
+            author.value = existing?.argument ?? '';
+            quote.value = original;
+            author.oninput = () => author.setCustomValidity('');
+            quote.oninput = () => quote.setCustomValidity('');
+            if (existing) removeFormatting(form, apply, original);
+            form.onsubmit = event => {
+                event.preventDefault();
+                const name = author.value.trim();
+                if (/[\[\]]/.test(name)) {
+                    author.setCustomValidity('The author name cannot contain square brackets.');
+                    author.reportValidity();
+                    return;
+                }
+                const tag = name ? `[quote=${name}]` : '[quote]';
+                const value = `${tag}${quote.value}[/quote]`;
+                if (!blockAt(formatBlocks(value, kind), 0, value.length, 'quote')) {
+                    quote.setCustomValidity('Check the opening and closing quote tags.');
+                    quote.reportValidity();
+                    return;
+                }
+                apply(value, tag.length, tag.length + quote.value.length);
+            };
+            open();
+        }
+
+        function insertTable() {
+            const range = selection(field);
+            const value = field.value;
+            const found = formatBlocks(value, kind);
+            const existing = blockAt(found, range.start, range.end, 'table');
+            const rows = existing ? tableRows(value, found, existing) : null;
+            if (existing && !rows) {
+                status.textContent = 'Check the table, row, and cell tags before opening the table editor.';
+                return;
+            }
+            const { form, dialog, error, open, apply } = editDialog(field, existing || range, 'Table', `
+                <div class="swe-table-options">
+                    <label><input type="checkbox" name="headers"> First row is a header</label>
+                    <label><input type="checkbox" name="noborder"> Hide borders</label>
+                    <label><input type="checkbox" name="equalcells"> Equal column widths</label>
+                </div>
+                <div class="swe-toolbar swe-cell-tools" role="group" aria-label="Format table cell"></div>
+                <div class="swe-grid"><table aria-label="Table cells"><thead><tr></tr></thead><tbody></tbody></table></div>
+                <div class="swe-toolbar">
+                    <button type="button" data-add-row>Add row</button>
+                    <button type="button" data-add-column>Add column</button>
+                </div>`, existing);
+            dialog.classList.add('swe-table-dialog');
+            const { headers } = form.elements;
+            const options = ['noborder', 'equalcells'];
+            const argumentsText = existing?.argument ?? '';
+            const firstRowHasHeaders = rows ? rows[0].every(cell => cell.tag === 'th') : true;
+            const hadOption = name => new RegExp(`(?:^|\\s)${name}=1(?:\\s|$)`, 'i').test(argumentsText);
+            headers.checked = firstRowHasHeaders;
+            headers.indeterminate = !firstRowHasHeaders && rows[0].some(cell => cell.tag === 'th');
+            for (const name of options) form.elements[name].checked = hadOption(name);
+            const columnControls = form.querySelector('thead tr');
+            const body = form.querySelector('tbody');
+            let activeCell;
+
+            function addCell(row, text = '', tag = 'td') {
+                const cell = row.insertCell(row.cells.length - 1);
+                const input = document.createElement('textarea');
+                input.rows = 2;
+                input.value = text;
+                input.dataset.tag = tag;
+                input.addEventListener('focus', () => {
+                    activeCell = input;
+                    form.querySelector('.swe-cell-tools').setAttribute('aria-label', `Format ${input.getAttribute('aria-label').toLowerCase()}`);
+                });
+                cell.append(input);
+                return input;
+            }
+
+            function addRow(cells) {
+                const row = body.insertRow();
+                const remove = button('×', 'Remove row', () => {
+                    const index = row.rowIndex - 1;
+                    row.remove();
+                    refreshGrid();
+                    body.rows[Math.min(index, body.rows.length - 1)].querySelector('textarea').focus();
+                });
+                row.insertCell().append(remove);
+                for (const cell of cells) addCell(row, cell.text, cell.tag);
+                return row.querySelector('textarea');
+            }
+
+            function refreshGrid() {
+                const width = Math.max(...Array.from(body.rows, row => row.cells.length - 1));
+                for (const [index, row] of Array.from(body.rows).entries()) {
+                    row.classList.toggle('swe-grid-header', index === 0 && headers.checked);
+                    row.cells[row.cells.length - 1].colSpan = width - row.cells.length + 2;
+                    for (const [column, input] of Array.from(row.querySelectorAll('textarea')).entries()) {
+                        input.setAttribute('aria-label', `Row ${index + 1}, column ${column + 1}`);
+                    }
+                    const remove = row.querySelector('button');
+                    remove.setAttribute('aria-label', `Remove row ${index + 1}`);
+                    remove.disabled = body.rows.length === 1;
+                }
+                columnControls.replaceChildren();
+                for (let column = 0; column < width; column++) {
+                    const heading = document.createElement('th');
+                    heading.scope = 'col';
+                    const remove = button('×', `Remove column ${column + 1}`, () => {
+                        for (const row of body.rows) {
+                            if (column >= row.cells.length - 1) continue;
+                            row.deleteCell(column);
+                            if (row.cells.length === 1) addCell(row);
+                        }
+                        refreshGrid();
+                        body.rows[0].cells[Math.min(column, body.rows[0].cells.length - 2)].firstElementChild.focus();
+                    });
+                    remove.disabled = width === 1;
+                    heading.append(String(column + 1), ' ', remove);
+                    columnControls.append(heading);
+                }
+                const rowActions = document.createElement('th');
+                rowActions.scope = 'col';
+                rowActions.textContent = 'Row';
+                columnControls.append(rowActions);
+            }
+
+            const cells = rows?.map(row => row.map(cell => ({
+                text: value.slice(cell.from, cell.to), tag: cell.tag,
+            }))) ?? [[{ text: range.text }, {}], [{}, {}]];
+            for (const row of cells) addRow(row);
+            refreshGrid();
+            activeCell = body.querySelector('textarea');
+            addFormattingButtons(form.querySelector('.swe-cell-tools'), tag => run(tag, activeCell), false, true);
+            headers.addEventListener('change', () => {
+                body.rows[0].classList.toggle('swe-grid-header', headers.checked);
+            });
+            form.querySelector('[data-add-row]').onclick = () => {
+                const input = addRow(Array.from({ length: columnControls.cells.length - 1 }, () => ({})));
+                refreshGrid();
+                input.focus();
+            };
+            form.querySelector('[data-add-column]').onclick = () => {
+                const width = columnControls.cells.length - 1;
+                for (const row of body.rows) {
+                    while (row.cells.length <= width + 1) addCell(row);
+                }
+                refreshGrid();
+                body.rows[0].cells[width].firstElementChild.focus();
+            };
+
+            form.onsubmit = event => {
+                event.preventDefault();
+                let attributes = argumentsText;
+                for (const name of options) {
+                    const checked = form.elements[name].checked;
+                    if (checked === hadOption(name)) continue;
+                    attributes = attributes.replace(new RegExp(`(^|\\s)${name}=[^\\s]*`, 'gi'), '$1').trim();
+                    if (checked) attributes = `${attributes} ${name}=1`.trim();
+                }
+                const contents = Array.from(body.rows, (row, index) => Array.from(row.querySelectorAll('textarea'), input => ({
+                    text: input.value,
+                    tag: index === 0 && !headers.indeterminate ? (headers.checked ? 'th' : 'td') : input.dataset.tag,
+                })));
+                const markup = contents.map(row => `[tr]${row.map(({ tag, text }) => `[${tag}]${text}[/${tag}]`).join('')}[/tr]`);
+                const replacement = `[table${attributes ? ' ' + attributes : ''}]\n${markup.join('\n')}\n[/table]`;
+                const parsed = formatBlocks(replacement, kind);
+                const table = blockAt(parsed, 0, replacement.length, 'table');
+                const check = table && tableRows(replacement, parsed, table);
+                if (!check || check.length !== contents.length || check.some((row, i) =>
+                    row.length !== contents[i].length || row.some((cell, j) =>
+                        replacement.slice(cell.from, cell.to) !== contents[i][j].text))) {
+                    error.textContent = 'Check the table tags inside the cells.';
+                    return;
+                }
+                apply(replacement);
+            };
+            open();
+            activeCell.focus();
         }
 
         function keepSelection(control) {
@@ -328,21 +726,24 @@
         if (isDescription) moreTools.unshift(['table', '▦', 'Table'], ['img', '▧', 'Image']);
         if (!isComment) moreTools.unshift(['quote', '❝', 'Quote'], ['code', '</>', 'Code block']);
         const actions = {
-            url: () => insertLink(), img: () => insertLink(true),
-            hr: () => {
-                const range = selection(field);
-                range.start = range.end;
+            url: target => insertLink(target), img: target => insertLink(target, true),
+            quote: insertQuote, table: insertTable,
+            hr: target => {
+                const range = selection(target);
+                const existing = blockAt(formatBlocks(target.value, kind), range.start, range.end, 'hr');
                 const rule = '[hr][/hr]';
-                edit(range, rule, rule.length);
-            },
-            table: () => {
-                const range = selection(field);
-                const open = '[table]\n[tr][th]';
-                edit(range, `${open}${range.text}[/th][th][/th][/tr]\n[tr][td][/td][td][/td][/tr]\n[/table]`,
-                    open.length, open.length + range.text.length);
+                if (existing && range.start === existing.start && range.end === existing.end) edit(range, '', 0, 0, target);
+                else {
+                    range.start = range.end;
+                    edit(range, rule, rule.length, rule.length, target);
+                }
             },
         };
-        const run = tag => Object.hasOwn(actions, tag) ? actions[tag]() : wrap(tag);
+        function run(tag, target = field) {
+            if (target.matches(':disabled, [readonly]')) return;
+            if (Object.hasOwn(actions, tag)) actions[tag](target);
+            else wrap(tag, target);
+        }
 
         function formatButton([tag, icon, title], label = icon, action = () => run(tag)) {
             const control = button(label, title, action);
@@ -387,9 +788,6 @@
             group.addEventListener('focusout', event => {
                 if (!group.contains(event.relatedTarget)) show(false);
             });
-            document.addEventListener('pointerdown', event => {
-                if (!options.hidden && !group.contains(event.target)) show(false);
-            });
             group.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && !options.hidden) {
                     show(false);
@@ -411,15 +809,16 @@
             return group;
         }
 
-        function addFormattingButtons(toolbar, apply, inlineMore = false) {
+        function addFormattingButtons(toolbar, apply, inlineMore = false, inCell = false) {
             for (const entry of commonTools) {
                 toolbar.append(formatButton(entry, entry[1], () => apply(entry[0])));
             }
             if (!isComment) {
                 toolbar.append(dropdown('☷', 'Lists', lists, apply), dropdown('H', 'Headings', headings, apply));
             }
-            if (inlineMore) toolbar.append(...moreTools.map(entry => formatButton(entry, entry[1], () => apply(entry[0]))));
-            else toolbar.append(dropdown('⋯', 'More formatting options', moreTools, apply));
+            const extras = inCell ? moreTools.filter(([tag]) => tag !== 'table') : moreTools;
+            if (inlineMore) toolbar.append(...extras.map(entry => formatButton(entry, entry[1], () => apply(entry[0]))));
+            else toolbar.append(dropdown('⋯', 'More formatting options', extras, apply));
         }
 
         function addSelectionToolbar(enabled) {
@@ -552,30 +951,44 @@
         previewButton.setAttribute('aria-expanded', 'false');
         toolbar.append(previewButton);
 
-        if (isDescription) {
-            function setting(text, key) {
-                const label = document.createElement('label');
-                const input = document.createElement('input');
-                input.type = 'checkbox';
-                input.checked = true;
-                try {
-                    input.checked = localStorage.getItem(key) !== 'false';
-                } catch {
-                    // Keep the option available when browser storage is blocked.
-                }
-                input.addEventListener('change', () => {
-                    try {
-                        localStorage.setItem(key, String(input.checked));
-                    } catch {
-                        // The checkbox still controls the current page.
-                    }
-                });
-                label.append(input, text);
-                return label;
+        function setting(text, key, defaultValue = true) {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = defaultValue;
+            try {
+                const saved = localStorage.getItem(key);
+                if (saved !== null) input.checked = saved === 'true';
+            } catch {
+                // Keep the option available when browser storage is blocked.
             }
+            input.addEventListener('change', () => {
+                try {
+                    localStorage.setItem(key, String(input.checked));
+                } catch {
+                    // The checkbox still controls the current page.
+                }
+            });
+            label.append(input, text);
+            return label;
+        }
 
-            const settings = menu('⚙', 'Editor settings', false);
-            settings.options.classList.add('swe-settings');
+        const settings = menu('⚙', 'Editor settings', false);
+        settings.options.classList.add('swe-settings');
+        toolbar.append(settings.group);
+        const auto = setting('Auto-select formatted blocks', 'swe-auto-select-blocks', false);
+        const autoCheckbox = auto.firstElementChild;
+        autoCheckbox.className = 'swe-auto-select';
+        autoCheckbox.addEventListener('change', () => {
+            for (const checkbox of document.querySelectorAll('.swe-auto-select')) {
+                if (checkbox === autoCheckbox) continue;
+                checkbox.checked = autoCheckbox.checked;
+                checkbox.dispatchEvent(new Event('input'));
+            }
+        });
+        addBlockSelection(field, kind, autoCheckbox);
+
+        if (isDescription) {
             const sync = setting('Sync scroll', 'swe-description-sync-scroll');
             const floating = setting('Floating toolbar', 'swe-description-floating-toolbar');
             syncCheckbox = sync.firstElementChild;
@@ -585,7 +998,7 @@
             help.textContent = '?';
             help.title = 'Formatting help';
             help.setAttribute('aria-label', 'Formatting help');
-            toolbar.append(help, settings.group);
+            toolbar.append(help);
             toolbar.addEventListener('scroll', () => {
                 for (const group of toolbar.querySelectorAll('.swe-dropdown')) {
                     group.dispatchEvent(new Event('swe-close'));
@@ -606,6 +1019,7 @@
             field.before(toolbar);
             field.after(status, preview);
         }
+        settings.options.append(auto);
         field.addEventListener('input', () => {
             status.textContent = '';
             updatePreview();
@@ -686,17 +1100,36 @@
         .swe-preview .swe-equal-cells { table-layout: fixed; width: 100%; }
         .swe-preview :is(th, td) { border: 1px solid #536a7d; padding: 4px 8px; }
         .swe-preview .swe-borderless :is(th, td) { border: 0; }
-        .swe-spoiler { display: inline-block; background: #0e1620; padding: 0 5px; }
-        .swe-spoiler summary { cursor: pointer; }
+        .swe-preview .swe-spoiler { background: #000; color: #fff; cursor: text; }
+        .swe-preview .swe-spoiler:not(:hover, :focus-within) > span { visibility: hidden; }
+        .swe-block-overlay { position: fixed; z-index: 30; pointer-events: none; overflow: hidden; }
+        .swe-block-mirror { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; color: transparent; }
+        .swe-block-overlay span { position: absolute; background: #66c0f450; }
         .swe-dialog { box-sizing: border-box; width: min(390px, 94vw); color: #e4eef6; background: #182331;
             border: 1px solid #536a7d; border-radius: 5px; padding: 16px; }
         .swe-dialog::backdrop { background: #000a; }
         .swe-dialog h2 { color: inherit; font-size: 1.2em; margin: 0 0 10px; }
         .swe-dialog label:not([hidden]) { display: block; margin: 8px 0; }
-        .swe-dialog input { box-sizing: border-box; display: block; width: 100%; margin-top: 4px;
+        .swe-dialog :is(input:not([type=checkbox]), textarea) { box-sizing: border-box; display: block; width: 100%; margin-top: 4px;
             padding: 6px; border: 1px solid #536a7d; background: #101923; color: #e4eef6; }
-        .swe-dialog form > div { display: flex; justify-content: flex-end; gap: 6px; }
+        .swe-dialog textarea { resize: vertical; font: inherit; }
+        .swe-dialog footer { display: flex; justify-content: flex-end; gap: 6px; }
+        .swe-table-dialog { width: min(760px, 94vw); }
+        .swe-table-options { display: flex; flex-wrap: wrap; gap: 0 12px; }
+        .swe-grid { max-height: 45vh; overflow: auto; padding: 3px; }
+        .swe-grid table { width: 100%; }
+        .swe-grid th { text-align: left; }
+        .swe-grid td:last-child { text-align: right; }
+        .swe-grid textarea { min-width: 120px; margin-top: 0; }
+        .swe-grid-header textarea { font-weight: bold; }
+        .swe-grid button:disabled { opacity: .45; cursor: default; }
     `;
+    document.addEventListener('pointerdown', event => {
+        for (const options of document.querySelectorAll('.swe-options:not([hidden])')) {
+            const group = options.parentElement;
+            if (!group.contains(event.target)) group.dispatchEvent(new Event('swe-close'));
+        }
+    });
     const description = document.querySelector('#ItemEditText textarea[name="description"]');
     if (description) attach(description, 'description');
 
